@@ -279,11 +279,7 @@ export async function execute(ctx: AdapterExecutionContext): Promise<AdapterExec
   const dangerouslySkipPermissions = asBoolean(config.dangerouslySkipPermissions, false);
   const instructionsFilePath = asString(config.instructionsFilePath, "").trim();
   const instructionsFileDir = instructionsFilePath ? `${path.dirname(instructionsFilePath)}/` : "";
-  const commandNotes = instructionsFilePath
-    ? [
-        `Injected agent instructions via --append-system-prompt-file ${instructionsFilePath} (with path directive appended)`,
-      ]
-    : [];
+  const commandNotes: string[] = [];
 
   const runtimeConfig = await buildClaudeRuntimeConfig({
     runId,
@@ -306,15 +302,23 @@ export async function execute(ctx: AdapterExecutionContext): Promise<AdapterExec
   const billingType = resolveClaudeBillingType(env);
   const skillsDir = await buildSkillsDir();
 
-  // When instructionsFilePath is configured, create a combined temp file that
-  // includes both the file content and the path directive, so we only need
-  // --append-system-prompt-file (Claude CLI forbids using both flags together).
+  // Handle agent instructions from database or file
+  // Priority: instructionsFilePath (backward compatibility) > instructions_md (database)
   let effectiveInstructionsFilePath = instructionsFilePath;
+  const agentInstructionsMd = (agent as any).instructionsMd; // Soul tab instructions from database
+
   if (instructionsFilePath) {
+    // File-based instructions (existing behavior)
     const instructionsContent = await fs.readFile(instructionsFilePath, "utf-8");
     const pathDirective = `\nThe above agent instructions were loaded from ${instructionsFilePath}. Resolve any relative file references from ${instructionsFileDir}.`;
     const combinedPath = path.join(skillsDir, "agent-instructions.md");
     await fs.writeFile(combinedPath, instructionsContent + pathDirective, "utf-8");
+    effectiveInstructionsFilePath = combinedPath;
+  } else if (agentInstructionsMd && typeof agentInstructionsMd === 'string' && agentInstructionsMd.trim()) {
+    // Database-stored instructions from Soul tab
+    const pathDirective = `\nThe above agent instructions were loaded from the agent's Soul tab (database).`;
+    const combinedPath = path.join(skillsDir, "agent-instructions.md");
+    await fs.writeFile(combinedPath, agentInstructionsMd + pathDirective, "utf-8");
     effectiveInstructionsFilePath = combinedPath;
   }
 

@@ -99,3 +99,19 @@ export const updateAgentPermissionsSchema = z.object({
 });
 
 export type UpdateAgentPermissions = z.infer<typeof updateAgentPermissionsSchema>;
+
+export const updateAgentSoulSchema = z.object({
+  instructionsMd: z.string().nullable().optional(),
+  language: z.string().max(10).nullable().optional(),
+  domain: z.string().max(100).nullable().optional(),
+  tone: z.string().max(200).nullable().optional(),
+});
+
+export type UpdateAgentSoul = z.infer<typeof updateAgentSoulSchema>;
+
+export const addAgentSkillSchema = z.object({
+  skillName: z.string().min(1).max(100),
+  enabled: z.boolean().optional().default(true),
+});
+
+export type AddAgentSkill = z.infer<typeof addAgentSkillSchema>;
