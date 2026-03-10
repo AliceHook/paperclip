@@ -1,8 +1,9 @@
 import { Router, type Request } from "express";
 import { generateKeyPairSync, randomUUID } from "node:crypto";
+import fs from "node:fs";
 import path from "node:path";
 import type { Db } from "@paperclipai/db";
-import { agents as agentsTable, companies, heartbeatRuns } from "@paperclipai/db";
+import { agents as agentsTable, agentSkills, companies, heartbeatRuns } from "@paperclipai/db";
 import { and, desc, eq, inArray, not, sql } from "drizzle-orm";
 import {
   createAgentKeySchema,
@@ -15,6 +16,8 @@ import {
   updateAgentInstructionsPathSchema,
   wakeAgentSchema,
   updateAgentSchema,
+  updateAgentSoulSchema,
+  addAgentSkillSchema,
 } from "@paperclipai/shared";
 import { validate } from "../middleware/validate.js";
 import {
@@ -1483,6 +1486,165 @@ export function agentRoutes(db: Db) {
       agentName: agent.name,
       adapterType: agent.adapterType,
     });
+  });
+
+  // ── Soul Tab endpoints ──────────────────────────────────────────
+
+  router.get("/agents/:id/soul", async (req, res) => {
+    const id = req.params.id as string;
+    const agent = await svc.getById(id);
+    if (!agent) {
+      res.status(404).json({ error: "Agent not found" });
+      return;
+    }
+    assertCompanyAccess(req, agent.companyId);
+
+    const skills = await db
+      .select()
+      .from(agentSkills)
+      .where(eq(agentSkills.agentId, agent.id));
+
+    res.json({
+      instructionsMd: agent.instructionsMd ?? null,
+      language: agent.language ?? null,
+      domain: agent.domain ?? null,
+      tone: agent.tone ?? null,
+      capabilities: agent.capabilities ?? null,
+      skills,
+    });
+  });
+
+  router.patch("/agents/:id/soul", validate(updateAgentSoulSchema), async (req, res) => {
+    const id = req.params.id as string;
+    const agent = await svc.getById(id);
+    if (!agent) {
+      res.status(404).json({ error: "Agent not found" });
+      return;
+    }
+    assertCompanyAccess(req, agent.companyId);
+
+    const { instructionsMd, language, domain, tone } = req.body;
+    const updates: Record<string, unknown> = {};
+    if (instructionsMd !== undefined) updates.instructionsMd = instructionsMd;
+    if (language !== undefined) updates.language = language;
+    if (domain !== undefined) updates.domain = domain;
+    if (tone !== undefined) updates.tone = tone;
+
+    if (Object.keys(updates).length > 0) {
+      updates.updatedAt = new Date();
+      await db
+        .update(agentsTable)
+        .set(updates)
+        .where(eq(agentsTable.id, agent.id));
+    }
+
+    const updated = await svc.getById(id);
+    res.json({
+      instructionsMd: updated!.instructionsMd ?? null,
+      language: updated!.language ?? null,
+      domain: updated!.domain ?? null,
+      tone: updated!.tone ?? null,
+      capabilities: updated!.capabilities ?? null,
+    });
+  });
+
+  // ── Skills endpoints ──────────────────────────────────────────
+
+  router.get("/agents/:id/skills", async (req, res) => {
+    const id = req.params.id as string;
+    const agent = await svc.getById(id);
+    if (!agent) {
+      res.status(404).json({ error: "Agent not found" });
+      return;
+    }
+    assertCompanyAccess(req, agent.companyId);
+
+    const skills = await db
+      .select()
+      .from(agentSkills)
+      .where(eq(agentSkills.agentId, agent.id));
+
+    res.json(skills);
+  });
+
+  router.post("/agents/:id/skills", validate(addAgentSkillSchema), async (req, res) => {
+    const id = req.params.id as string;
+    const agent = await svc.getById(id);
+    if (!agent) {
+      res.status(404).json({ error: "Agent not found" });
+      return;
+    }
+    assertCompanyAccess(req, agent.companyId);
+
+    const { skillName, enabled } = req.body;
+
+    const existing = await db
+      .select()
+      .from(agentSkills)
+      .where(and(eq(agentSkills.agentId, agent.id), eq(agentSkills.skillName, skillName)));
+
+    if (existing.length > 0) {
+      res.status(409).json({ error: "Skill already assigned to this agent" });
+      return;
+    }
+
+    const [skill] = await db
+      .insert(agentSkills)
+      .values({
+        agentId: agent.id,
+        skillName,
+        enabled: enabled ?? true,
+      })
+      .returning();
+
+    res.status(201).json(skill);
+  });
+
+  router.delete("/agents/:id/skills/:name", async (req, res) => {
+    const id = req.params.id as string;
+    const skillName = req.params.name as string;
+    const agent = await svc.getById(id);
+    if (!agent) {
+      res.status(404).json({ error: "Agent not found" });
+      return;
+    }
+    assertCompanyAccess(req, agent.companyId);
+
+    const deleted = await db
+      .delete(agentSkills)
+      .where(and(eq(agentSkills.agentId, agent.id), eq(agentSkills.skillName, skillName)))
+      .returning();
+
+    if (deleted.length === 0) {
+      res.status(404).json({ error: "Skill not found for this agent" });
+      return;
+    }
+
+    res.json({ ok: true });
+  });
+
+  router.get("/skills", async (req, res) => {
+    const skillsDir = path.resolve(process.cwd(), "skills");
+    const claudeSkillsDir = path.resolve(process.cwd(), ".claude", "skills");
+    const skills: Array<{ name: string; source: string }> = [];
+
+    for (const [dir, source] of [
+      [skillsDir, "skills"],
+      [claudeSkillsDir, ".claude/skills"],
+    ] as const) {
+      try {
+        const entries = fs.readdirSync(dir, { withFileTypes: true });
+        for (const entry of entries) {
+          if (entry.isDirectory()) {
+            skills.push({ name: entry.name, source });
+          }
+        }
+      } catch {
+        // directory may not exist
+      }
+    }
+
+    res.json(skills);
   });
 
   return router;

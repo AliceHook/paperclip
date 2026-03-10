@@ -45,6 +45,14 @@ export interface AgentHireResponse {
   approval: Approval | null;
 }
 
+export interface SoulData {
+  instructionsMd: string | null;
+  language: string | null;
+  domain: string | null;
+  tone: string | null;
+  capabilities: string | null;
+}
+
 function withCompanyScope(path: string, companyId?: string) {
   if (!companyId) return path;
   const separator = path.includes("?") ? "&" : "?";
@@ -144,4 +152,8 @@ export const agentsApi = {
   ) => api.post<HeartbeatRun | { status: "skipped" }>(agentPath(id, companyId, "/wakeup"), data),
   loginWithClaude: (id: string, companyId?: string) =>
     api.post<ClaudeLoginResult>(agentPath(id, companyId, "/claude-login"), {}),
+  getSoul: (id: string, companyId?: string) =>
+    api.get<SoulData>(agentPath(id, companyId, "/soul")),
+  updateSoul: (id: string, data: Partial<SoulData>, companyId?: string) =>
+    api.patch<SoulData>(agentPath(id, companyId, "/soul"), data),
 };

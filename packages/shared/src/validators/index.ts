@@ -42,6 +42,10 @@ export {
   type ResetAgentSession,
   type TestAdapterEnvironment,
   type UpdateAgentPermissions,
+  updateAgentSoulSchema,
+  addAgentSkillSchema,
+  type UpdateAgentSoul,
+  type AddAgentSkill,
 } from "./agent.js";
 
 export {

@@ -229,6 +229,10 @@ export {
   type CompanyPortabilityExport,
   type CompanyPortabilityPreview,
   type CompanyPortabilityImport,
+  updateAgentSoulSchema,
+  addAgentSkillSchema,
+  type UpdateAgentSoul,
+  type AddAgentSkill,
 } from "./validators/index.js";
 
 export { API_PREFIX, API } from "./api.js";
