@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useCallback } from "react";
 import { useNavigate } from "@/lib/router";
 import { useQuery } from "@tanstack/react-query";
 import { useCompany } from "../context/CompanyContext";
@@ -28,9 +28,52 @@ import {
   History,
   SquarePen,
   Plus,
+  Zap,
+  Clock,
 } from "lucide-react";
 import { Identity } from "./Identity";
 import { agentUrl, projectUrl } from "../lib/utils";
+
+/* ------------------------------------------------------------------ */
+/*  Recent Items (localStorage)                                        */
+/* ------------------------------------------------------------------ */
+
+interface RecentItem {
+  type: "agent" | "issue" | "project";
+  id: string;
+  label: string;
+  path: string;
+}
+
+const RECENT_KEY = "paperclip.recentItems";
+const MAX_RECENT = 5;
+
+function getRecentItems(): RecentItem[] {
+  try {
+    const raw = localStorage.getItem(RECENT_KEY);
+    if (!raw) return [];
+    const items = JSON.parse(raw);
+    return Array.isArray(items) ? items.slice(0, MAX_RECENT) : [];
+  } catch {
+    return [];
+  }
+}
+
+function addRecentItem(item: RecentItem) {
+  const items = getRecentItems().filter((i) => i.path !== item.path);
+  items.unshift(item);
+  localStorage.setItem(RECENT_KEY, JSON.stringify(items.slice(0, MAX_RECENT)));
+}
+
+const recentIcons: Record<RecentItem["type"], typeof Bot> = {
+  agent: Bot,
+  issue: CircleDot,
+  project: Hexagon,
+};
+
+/* ------------------------------------------------------------------ */
+/*  Command Palette                                                    */
+/* ------------------------------------------------------------------ */
 
 export function CommandPalette() {
   const [open, setOpen] = useState(false);
@@ -40,6 +83,12 @@ export function CommandPalette() {
   const { openNewIssue, openNewAgent } = useDialog();
   const { isMobile, setSidebarOpen } = useSidebar();
   const searchQuery = query.trim();
+
+  const [recentItems, setRecentItems] = useState<RecentItem[]>([]);
+
+  useEffect(() => {
+    if (open) setRecentItems(getRecentItems());
+  }, [open]);
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
@@ -81,10 +130,14 @@ export function CommandPalette() {
     enabled: !!selectedCompanyId && open,
   });
 
-  function go(path: string) {
-    setOpen(false);
-    navigate(path);
-  }
+  const go = useCallback(
+    (path: string, recent?: RecentItem) => {
+      if (recent) addRecentItem(recent);
+      setOpen(false);
+      navigate(path);
+    },
+    [navigate],
+  );
 
   const agentName = (id: string | null) => {
     if (!id) return null;
@@ -94,6 +147,14 @@ export function CommandPalette() {
   const visibleIssues = useMemo(
     () => (searchQuery.length > 0 ? searchedIssues : issues),
     [issues, searchedIssues, searchQuery],
+  );
+
+  const wakeAgent = useCallback(
+    (agentId: string) => {
+      setOpen(false);
+      agentsApi.wakeup(agentId, { source: "on_demand", triggerDetail: "manual" });
+    },
+    [],
   );
 
   return (
@@ -108,6 +169,25 @@ export function CommandPalette() {
       />
       <CommandList>
         <CommandEmpty>No results found.</CommandEmpty>
+
+        {/* Recent items — only when no search query */}
+        {searchQuery.length === 0 && recentItems.length > 0 && (
+          <>
+            <CommandGroup heading="Recent">
+              {recentItems.map((item) => {
+                const Icon = recentIcons[item.type] ?? Clock;
+                return (
+                  <CommandItem key={item.path} onSelect={() => go(item.path)}>
+                    <Icon className="mr-2 h-4 w-4 text-muted-foreground" />
+                    <span className="flex-1 truncate">{item.label}</span>
+                    <Clock className="ml-auto h-3 w-3 text-muted-foreground/50" />
+                  </CommandItem>
+                );
+              })}
+            </CommandGroup>
+            <CommandSeparator />
+          </>
+        )}
 
         <CommandGroup heading="Actions">
           <CommandItem
@@ -176,27 +256,37 @@ export function CommandPalette() {
           <>
             <CommandSeparator />
             <CommandGroup heading="Issues">
-              {visibleIssues.slice(0, 10).map((issue) => (
-                <CommandItem
-                  key={issue.id}
-                  value={
-                    searchQuery.length > 0
-                      ? `${searchQuery} ${issue.identifier ?? ""} ${issue.title}`
-                      : undefined
-                  }
-                  onSelect={() => go(`/issues/${issue.identifier ?? issue.id}`)}
-                >
-                  <CircleDot className="mr-2 h-4 w-4" />
-                  <span className="text-muted-foreground mr-2 font-mono text-xs">
-                    {issue.identifier ?? issue.id.slice(0, 8)}
-                  </span>
-                  <span className="flex-1 truncate">{issue.title}</span>
-                  {issue.assigneeAgentId && (() => {
-                    const name = agentName(issue.assigneeAgentId);
-                    return name ? <Identity name={name} size="sm" className="ml-2 hidden sm:inline-flex" /> : null;
-                  })()}
-                </CommandItem>
-              ))}
+              {visibleIssues.slice(0, 10).map((issue) => {
+                const path = `/issues/${issue.identifier ?? issue.id}`;
+                return (
+                  <CommandItem
+                    key={issue.id}
+                    value={
+                      searchQuery.length > 0
+                        ? `${searchQuery} ${issue.identifier ?? ""} ${issue.title}`
+                        : undefined
+                    }
+                    onSelect={() =>
+                      go(path, {
+                        type: "issue",
+                        id: issue.id,
+                        label: `${issue.identifier ?? issue.id.slice(0, 8)} ${issue.title}`,
+                        path,
+                      })
+                    }
+                  >
+                    <CircleDot className="mr-2 h-4 w-4" />
+                    <span className="text-muted-foreground mr-2 font-mono text-xs">
+                      {issue.identifier ?? issue.id.slice(0, 8)}
+                    </span>
+                    <span className="flex-1 truncate">{issue.title}</span>
+                    {issue.assigneeAgentId && (() => {
+                      const name = agentName(issue.assigneeAgentId);
+                      return name ? <Identity name={name} size="sm" className="ml-2 hidden sm:inline-flex" /> : null;
+                    })()}
+                  </CommandItem>
+                );
+              })}
             </CommandGroup>
           </>
         )}
@@ -205,13 +295,38 @@ export function CommandPalette() {
           <>
             <CommandSeparator />
             <CommandGroup heading="Agents">
-              {agents.slice(0, 10).map((agent) => (
-                <CommandItem key={agent.id} onSelect={() => go(agentUrl(agent))}>
-                  <Bot className="mr-2 h-4 w-4" />
-                  {agent.name}
-                  <span className="text-xs text-muted-foreground ml-2">{agent.role}</span>
-                </CommandItem>
-              ))}
+              {agents.slice(0, 10).map((agent) => {
+                const path = agentUrl(agent);
+                return (
+                  <CommandItem
+                    key={agent.id}
+                    onSelect={() =>
+                      go(path, {
+                        type: "agent",
+                        id: agent.id,
+                        label: agent.name,
+                        path,
+                      })
+                    }
+                  >
+                    <Bot className="mr-2 h-4 w-4" />
+                    <span className="flex-1">{agent.name}</span>
+                    <span className="text-xs text-muted-foreground mr-2">{agent.role}</span>
+                    <button
+                      type="button"
+                      className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium text-amber-700 bg-amber-100 hover:bg-amber-200 dark:text-amber-300 dark:bg-amber-900/50 dark:hover:bg-amber-900/80 transition-colors"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        wakeAgent(agent.id);
+                      }}
+                      title={`Wake ${agent.name}`}
+                    >
+                      <Zap className="h-3 w-3 mr-0.5" />
+                      Wake
+                    </button>
+                  </CommandItem>
+                );
+              })}
             </CommandGroup>
           </>
         )}
@@ -220,12 +335,25 @@ export function CommandPalette() {
           <>
             <CommandSeparator />
             <CommandGroup heading="Projects">
-              {projects.slice(0, 10).map((project) => (
-                <CommandItem key={project.id} onSelect={() => go(projectUrl(project))}>
-                  <Hexagon className="mr-2 h-4 w-4" />
-                  {project.name}
-                </CommandItem>
-              ))}
+              {projects.slice(0, 10).map((project) => {
+                const path = projectUrl(project);
+                return (
+                  <CommandItem
+                    key={project.id}
+                    onSelect={() =>
+                      go(path, {
+                        type: "project",
+                        id: project.id,
+                        label: project.name,
+                        path,
+                      })
+                    }
+                  >
+                    <Hexagon className="mr-2 h-4 w-4" />
+                    {project.name}
+                  </CommandItem>
+                );
+              })}
             </CommandGroup>
           </>
         )}
