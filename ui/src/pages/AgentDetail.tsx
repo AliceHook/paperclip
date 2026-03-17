@@ -59,9 +59,12 @@ import {
   ArrowLeft,
   Sparkles,
   BookOpen,
+  Activity,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { AgentIcon, AgentIconPicker } from "../components/AgentIconPicker";
+import { TraceViewer } from "../components/trace";
+import { eventsToSpanTree, runToTraceRecord, countSpans } from "../lib/trace-adapter";
 import { isUuidLike, type Agent, type HeartbeatRun, type HeartbeatRunEvent, type AgentRuntimeState, type LiveEvent } from "@paperclipai/shared";
 import { agentRouteRef } from "../lib/utils";
 
@@ -178,11 +181,12 @@ function scrollToContainerBottom(container: ScrollContainer, behavior: ScrollBeh
   container.scrollTo({ top: container.scrollHeight, behavior });
 }
 
-type AgentDetailView = "dashboard" | "configuration" | "runs" | "docs" | "soul";
+type AgentDetailView = "dashboard" | "configuration" | "runs" | "traces" | "docs" | "soul";
 
 function parseAgentDetailView(value: string | null): AgentDetailView {
   if (value === "configure" || value === "configuration") return "configuration";
   if (value === "runs") return value;
+  if (value === "traces") return value;
   if (value === "docs") return value;
   if (value === "soul") return value;
   return "dashboard";
@@ -575,6 +579,7 @@ export function AgentDetail() {
             items={[
               { value: "dashboard", label: "Dashboard" },
               { value: "configuration", label: "Configuration" },
+              { value: "traces", label: <><Activity className="h-3 w-3 inline mr-1" />Traces</> },
               { value: "docs", label: <><BookOpen className="h-3 w-3 inline mr-1" />Docs</> },
               { value: "soul", label: <><Sparkles className="h-3 w-3 inline mr-1" />Soul</> },
             ]}
@@ -692,6 +697,14 @@ export function AgentDetail() {
           agentRouteId={canonicalAgentRef}
           selectedRunId={urlRunId ?? null}
           adapterType={agent.adapterType}
+        />
+      )}
+
+      {activeView === "traces" && (
+        <TracesTab
+          runs={heartbeats ?? []}
+          agentId={agent.id}
+          agentRouteId={canonicalAgentRef}
         />
       )}
 
@@ -2511,6 +2524,89 @@ function KeysTab({ agentId, companyId }: { agentId: string; companyId?: string }
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/* ---- Traces Tab ---- */
+
+function TracesTab({
+  runs,
+  agentId,
+  agentRouteId,
+}: {
+  runs: HeartbeatRun[];
+  agentId: string;
+  agentRouteId: string;
+}) {
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+  const { isMobile } = useSidebar();
+
+  // Sort runs descending
+  const sorted = useMemo(
+    () => [...runs].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()),
+    [runs],
+  );
+
+  // Auto-select latest on desktop
+  const effectiveRunId = isMobile ? selectedRunId : (selectedRunId ?? sorted[0]?.id ?? null);
+  const selectedRun = sorted.find((r) => r.id === effectiveRunId) ?? null;
+
+  // Fetch events for selected run
+  const { data: events } = useQuery({
+    queryKey: ["trace-events", effectiveRunId],
+    queryFn: () => heartbeatsApi.events(effectiveRunId!, 0, 1000),
+    enabled: !!effectiveRunId,
+  });
+
+  // Convert to trace spans
+  const spans = useMemo(() => {
+    if (!selectedRun) return [];
+    return eventsToSpanTree(events ?? [], selectedRun);
+  }, [selectedRun, events]);
+
+  if (runs.length === 0) {
+    return <p className="text-sm text-muted-foreground">No runs yet.</p>;
+  }
+
+  return (
+    <div className="space-y-4">
+      {/* Run selector */}
+      <div className="flex items-center gap-2 flex-wrap">
+        <span className="text-xs text-muted-foreground">Run:</span>
+        <select
+          value={effectiveRunId ?? ""}
+          onChange={(e) => setSelectedRunId(e.target.value || null)}
+          className="h-7 text-xs rounded-md border border-border bg-background px-2 py-1"
+        >
+          {sorted.map((run) => {
+            const metrics = runMetrics(run);
+            return (
+              <option key={run.id} value={run.id}>
+                {run.id.slice(0, 8)} — {run.status} — {relativeTime(run.createdAt)}
+                {metrics.cost > 0 ? ` ($${metrics.cost.toFixed(3)})` : ""}
+              </option>
+            );
+          })}
+        </select>
+        {selectedRun && (
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <span className={cn(
+              "inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-medium",
+              selectedRun.status === "succeeded" ? "bg-green-100 text-green-700 dark:bg-green-900/50 dark:text-green-300"
+                : selectedRun.status === "failed" ? "bg-red-100 text-red-700 dark:bg-red-900/50 dark:text-red-300"
+                : selectedRun.status === "running" ? "bg-cyan-100 text-cyan-700 dark:bg-cyan-900/50 dark:text-cyan-300"
+                : "bg-muted text-muted-foreground"
+            )}>
+              {selectedRun.status}
+            </span>
+            <span>{sourceLabels[selectedRun.invocationSource] ?? selectedRun.invocationSource}</span>
+          </div>
+        )}
+      </div>
+
+      {/* Trace viewer */}
+      {selectedRun && <TraceViewer spans={spans} />}
     </div>
   );
 }
