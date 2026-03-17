@@ -222,12 +222,14 @@ export function Agents() {
       {effectiveView === "list" && filtered.length > 0 && (
         <div className="border border-border">
           {filtered.map((agent) => {
+            const isFrozen = agent.status === "paused" || agent.status === "terminated";
             return (
               <EntityRow
                 key={agent.id}
                 title={agent.name}
-                subtitle={`${roleLabels[agent.role] ?? agent.role}${agent.title ? ` - ${agent.title}` : ""}`}
+                subtitle={`${roleLabels[agent.role] ?? agent.role}${agent.title ? ` — ${agent.title}` : ""}${agent.capabilities ? ` · ${agent.capabilities}` : ""}`}
                 to={agentUrl(agent)}
+                className={isFrozen ? "opacity-60" : undefined}
                 leading={
                   <span className="relative flex h-2.5 w-2.5">
                     <span
@@ -318,22 +320,31 @@ function OrgTreeNode({
   const agent = agentMap.get(node.id);
 
   const statusColor = agentStatusDot[node.status] ?? agentStatusDotDefault;
+  const isFrozen = node.status === "paused" || node.status === "terminated";
 
   return (
     <div style={{ paddingLeft: depth * 24 }}>
       <Link
         to={agent ? agentUrl(agent) : `/agents/${node.id}`}
-        className="flex items-center gap-3 px-3 py-2 hover:bg-accent/30 transition-colors w-full text-left no-underline text-inherit"
+        className={cn(
+          "flex items-center gap-3 px-3 py-2 hover:bg-accent/30 transition-colors w-full text-left no-underline text-inherit",
+          isFrozen && "opacity-60",
+        )}
       >
         <span className="relative flex h-2.5 w-2.5 shrink-0">
           <span className={`absolute inline-flex h-full w-full rounded-full ${statusColor}`} />
         </span>
         <div className="flex-1 min-w-0">
-          <span className="text-sm font-medium">{node.name}</span>
-          <span className="text-xs text-muted-foreground ml-2">
-            {roleLabels[node.role] ?? node.role}
-            {agent?.title ? ` - ${agent.title}` : ""}
-          </span>
+          <div>
+            <span className="text-sm font-medium">{node.name}</span>
+            <span className="text-xs text-muted-foreground ml-2">
+              {roleLabels[node.role] ?? node.role}
+              {agent?.title ? ` — ${agent.title}` : ""}
+            </span>
+          </div>
+          {agent?.capabilities && (
+            <p className="text-xs text-muted-foreground/70 truncate mt-0.5">{agent.capabilities}</p>
+          )}
         </div>
         <div className="flex items-center gap-3 shrink-0">
           <span className="sm:hidden">

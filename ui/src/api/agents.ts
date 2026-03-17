@@ -53,6 +53,11 @@ export interface SoulData {
   capabilities: string | null;
 }
 
+export interface HandbookData {
+  content: string | null;
+  filePath: string | null;
+}
+
 function withCompanyScope(path: string, companyId?: string) {
   if (!companyId) return path;
   const separator = path.includes("?") ? "&" : "?";
@@ -156,4 +161,8 @@ export const agentsApi = {
     api.get<SoulData>(agentPath(id, companyId, "/soul")),
   updateSoul: (id: string, data: Partial<SoulData>, companyId?: string) =>
     api.patch<SoulData>(agentPath(id, companyId, "/soul"), data),
+  getHandbook: (id: string, companyId?: string) =>
+    api.get<HandbookData>(agentPath(id, companyId, "/handbook")),
+  updateHandbook: (id: string, content: string, companyId?: string) =>
+    api.put<HandbookData>(agentPath(id, companyId, "/handbook"), { content }),
 };

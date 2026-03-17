@@ -14,6 +14,7 @@ export const queryKeys = {
     adapterModels: (companyId: string, adapterType: string) =>
       ["agents", companyId, "adapter-models", adapterType] as const,
     soul: (agentId: string) => ["agents", "soul", agentId] as const,
+    handbook: (agentId: string) => ["agents", "handbook", agentId] as const,
   },
   issues: {
     list: (companyId: string) => ["issues", companyId] as const,

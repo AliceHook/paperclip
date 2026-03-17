@@ -15,6 +15,7 @@ import { useBreadcrumbs } from "../context/BreadcrumbContext";
 import { queryKeys } from "../lib/queryKeys";
 import { AgentConfigForm } from "../components/AgentConfigForm";
 import { SoulTab } from "../components/SoulTab";
+import { DocsTab } from "../components/DocsTab";
 import { PageTabBar } from "../components/PageTabBar";
 import { adapterLabels, roleLabels } from "../components/agent-config-primitives";
 import { getUIAdapter, buildTranscript } from "../adapters";
@@ -57,6 +58,7 @@ import {
   ChevronDown,
   ArrowLeft,
   Sparkles,
+  BookOpen,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { AgentIcon, AgentIconPicker } from "../components/AgentIconPicker";
@@ -176,11 +178,12 @@ function scrollToContainerBottom(container: ScrollContainer, behavior: ScrollBeh
   container.scrollTo({ top: container.scrollHeight, behavior });
 }
 
-type AgentDetailView = "dashboard" | "configuration" | "runs" | "soul";
+type AgentDetailView = "dashboard" | "configuration" | "runs" | "docs" | "soul";
 
 function parseAgentDetailView(value: string | null): AgentDetailView {
   if (value === "configure" || value === "configuration") return "configuration";
   if (value === "runs") return value;
+  if (value === "docs") return value;
   if (value === "soul") return value;
   return "dashboard";
 }
@@ -314,7 +317,7 @@ export function AgentDetail() {
       }
       return;
     }
-    const canonicalTab = activeView === "configuration" ? "configuration" : activeView === "soul" ? "soul" : "dashboard";
+    const canonicalTab = activeView === "configuration" ? "configuration" : activeView === "docs" ? "docs" : activeView === "soul" ? "soul" : "dashboard";
     if (routeAgentRef !== canonicalAgentRef || urlTab !== canonicalTab) {
       navigate(`/agents/${canonicalAgentRef}/${canonicalTab}`, { replace: true });
       return;
@@ -413,6 +416,8 @@ export function AgentDetail() {
         crumbs.push({ label: "Configuration" });
       } else if (activeView === "runs") {
         crumbs.push({ label: "Runs" });
+      } else if (activeView === "docs") {
+        crumbs.push({ label: "Docs" });
       } else if (activeView === "soul") {
         crumbs.push({ label: "Soul" });
       } else {
@@ -570,6 +575,7 @@ export function AgentDetail() {
             items={[
               { value: "dashboard", label: "Dashboard" },
               { value: "configuration", label: "Configuration" },
+              { value: "docs", label: <><BookOpen className="h-3 w-3 inline mr-1" />Docs</> },
               { value: "soul", label: <><Sparkles className="h-3 w-3 inline mr-1" />Soul</> },
             ]}
             value={activeView}
@@ -583,6 +589,18 @@ export function AgentDetail() {
         <p className="text-sm text-amber-500">
           This agent is pending board approval and cannot be invoked yet.
         </p>
+      )}
+      {agent.status === "paused" && (
+        <div className="flex items-center gap-2 rounded-lg border border-orange-200 bg-orange-50 px-3 py-2 text-sm text-orange-700 dark:border-orange-800 dark:bg-orange-950/50 dark:text-orange-300">
+          <Pause className="h-4 w-4 shrink-0" />
+          This agent is paused (frozen). Resume it to enable heartbeats and task execution.
+        </div>
+      )}
+      {agent.status === "terminated" && (
+        <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-800 dark:bg-red-950/50 dark:text-red-300">
+          <XCircle className="h-4 w-4 shrink-0" />
+          This agent has been terminated and can no longer be invoked.
+        </div>
       )}
 
       {/* Floating Save/Cancel (desktop) */}
@@ -674,6 +692,13 @@ export function AgentDetail() {
           agentRouteId={canonicalAgentRef}
           selectedRunId={urlRunId ?? null}
           adapterType={agent.adapterType}
+        />
+      )}
+
+      {activeView === "docs" && (
+        <DocsTab
+          agentId={agent.id}
+          companyId={resolvedCompanyId ?? undefined}
         />
       )}
 

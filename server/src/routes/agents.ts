@@ -1488,6 +1488,82 @@ export function agentRoutes(db: Db) {
     });
   });
 
+  // ── Handbook (AGENTS.md file) endpoints ────────────────────────
+
+  router.get("/agents/:id/handbook", async (req, res) => {
+    const id = req.params.id as string;
+    const agent = await svc.getById(id);
+    if (!agent) {
+      res.status(404).json({ error: "Agent not found" });
+      return;
+    }
+    assertCompanyAccess(req, agent.companyId);
+
+    const adapterConfig = asRecord(agent.adapterConfig) ?? {};
+    const filePath = asNonEmptyString(adapterConfig.instructionsFilePath);
+    if (!filePath) {
+      res.json({ content: null, filePath: null });
+      return;
+    }
+
+    try {
+      const content = await fs.promises.readFile(filePath, "utf-8");
+      res.json({ content, filePath });
+    } catch (err: unknown) {
+      if ((err as NodeJS.ErrnoException).code === "ENOENT") {
+        res.json({ content: null, filePath });
+        return;
+      }
+      throw err;
+    }
+  });
+
+  router.put("/agents/:id/handbook", async (req, res) => {
+    const id = req.params.id as string;
+    const agent = await svc.getById(id);
+    if (!agent) {
+      res.status(404).json({ error: "Agent not found" });
+      return;
+    }
+    assertCompanyAccess(req, agent.companyId);
+
+    const adapterConfig = asRecord(agent.adapterConfig) ?? {};
+    const filePath = asNonEmptyString(adapterConfig.instructionsFilePath);
+    if (!filePath) {
+      res.status(422).json({ error: "No instructionsFilePath configured in adapterConfig" });
+      return;
+    }
+
+    const content = req.body.content;
+    if (typeof content !== "string") {
+      res.status(400).json({ error: "content must be a string" });
+      return;
+    }
+
+    await fs.promises.writeFile(filePath, content, "utf-8");
+
+    // Also sync to DB instructionsMd field
+    await db
+      .update(agentsTable)
+      .set({ instructionsMd: content, updatedAt: new Date() })
+      .where(eq(agentsTable.id, agent.id));
+
+    const actor = getActorInfo(req);
+    await logActivity(db, {
+      companyId: agent.companyId,
+      actorType: actor.actorType,
+      actorId: actor.actorId,
+      agentId: actor.agentId,
+      runId: actor.runId,
+      action: "agent.handbook_updated",
+      entityType: "agent",
+      entityId: agent.id,
+      details: { filePath },
+    });
+
+    res.json({ content, filePath });
+  });
+
   // ── Soul Tab endpoints ──────────────────────────────────────────
 
   router.get("/agents/:id/soul", async (req, res) => {
