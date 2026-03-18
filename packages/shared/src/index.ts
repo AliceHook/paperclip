@@ -124,6 +124,9 @@ export type {
   CompanyPortabilityImportRequest,
   CompanyPortabilityImportResult,
   CompanyPortabilityExportRequest,
+  AgentMemory,
+  AgentMemorySearchResult,
+  MemorySource,
   EnvBinding,
   AgentEnvConfig,
   CompanySecret,
@@ -241,6 +244,12 @@ export {
   addAgentSkillSchema,
   type UpdateAgentSoul,
   type AddAgentSkill,
+  createMemorySchema,
+  updateMemorySchema,
+  searchMemorySchema,
+  type CreateMemory,
+  type UpdateMemory,
+  type SearchMemory,
 } from "./validators/index.js";
 
 export { API_PREFIX, API } from "./api.js";

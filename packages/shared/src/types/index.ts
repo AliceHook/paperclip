@@ -60,6 +60,7 @@ export type {
   JoinRequest,
   InstanceUserRoleGrant,
 } from "./access.js";
+export type { AgentMemory, AgentMemorySearchResult, MemorySource } from "./memory.js";
 export type {
   CompanyPortabilityInclude,
   CompanyPortabilitySecretRequirement,

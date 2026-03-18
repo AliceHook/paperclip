@@ -126,6 +126,15 @@ export {
 } from "./asset.js";
 
 export {
+  createMemorySchema,
+  updateMemorySchema,
+  searchMemorySchema,
+  type CreateMemory,
+  type UpdateMemory,
+  type SearchMemory,
+} from "./memory.js";
+
+export {
   createCompanyInviteSchema,
   createOpenClawInvitePromptSchema,
   acceptInviteSchema,

@@ -60,11 +60,13 @@ import {
   Sparkles,
   BookOpen,
   Activity,
+  Brain,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { AgentIcon, AgentIconPicker } from "../components/AgentIconPicker";
 import { TraceViewer } from "../components/trace";
 import { ContextInspector } from "../components/ContextInspector";
+import { MemoryInspector } from "../components/MemoryInspector";
 import { eventsToSpanTree, runToTraceRecord, countSpans } from "../lib/trace-adapter";
 import { isUuidLike, type Agent, type HeartbeatRun, type HeartbeatRunEvent, type AgentRuntimeState, type LiveEvent } from "@paperclipai/shared";
 import { agentRouteRef } from "../lib/utils";
@@ -182,13 +184,14 @@ function scrollToContainerBottom(container: ScrollContainer, behavior: ScrollBeh
   container.scrollTo({ top: container.scrollHeight, behavior });
 }
 
-type AgentDetailView = "dashboard" | "configuration" | "runs" | "traces" | "context" | "docs" | "soul";
+type AgentDetailView = "dashboard" | "configuration" | "runs" | "traces" | "context" | "memory" | "docs" | "soul";
 
 function parseAgentDetailView(value: string | null): AgentDetailView {
   if (value === "configure" || value === "configuration") return "configuration";
   if (value === "runs") return value;
   if (value === "traces") return value;
   if (value === "context") return value;
+  if (value === "memory") return value;
   if (value === "docs") return value;
   if (value === "soul") return value;
   return "dashboard";
@@ -323,7 +326,7 @@ export function AgentDetail() {
       }
       return;
     }
-    const canonicalTab = activeView === "configuration" ? "configuration" : activeView === "docs" ? "docs" : activeView === "soul" ? "soul" : "dashboard";
+    const canonicalTab = activeView === "configuration" ? "configuration" : activeView === "docs" ? "docs" : activeView === "soul" ? "soul" : activeView === "memory" ? "memory" : "dashboard";
     if (routeAgentRef !== canonicalAgentRef || urlTab !== canonicalTab) {
       navigate(`/agents/${canonicalAgentRef}/${canonicalTab}`, { replace: true });
       return;
@@ -426,6 +429,8 @@ export function AgentDetail() {
         crumbs.push({ label: "Docs" });
       } else if (activeView === "soul") {
         crumbs.push({ label: "Soul" });
+      } else if (activeView === "memory") {
+        crumbs.push({ label: "Memory" });
       } else {
         crumbs.push({ label: "Dashboard" });
       }
@@ -583,6 +588,7 @@ export function AgentDetail() {
               { value: "configuration", label: "Configuration" },
               { value: "traces", label: <><Activity className="h-3 w-3 inline mr-1" />Traces</> },
               { value: "context", label: <><Eye className="h-3 w-3 inline mr-1" />Context</> },
+              { value: "memory", label: <><Brain className="h-3 w-3 inline mr-1" />Memory</> },
               { value: "docs", label: <><BookOpen className="h-3 w-3 inline mr-1" />Docs</> },
               { value: "soul", label: <><Sparkles className="h-3 w-3 inline mr-1" />Soul</> },
             ]}
@@ -713,6 +719,13 @@ export function AgentDetail() {
 
       {activeView === "context" && (
         <ContextTab runs={heartbeats ?? []} />
+      )}
+
+      {activeView === "memory" && (
+        <MemoryInspector
+          agentId={agent.id}
+          companyId={resolvedCompanyId ?? undefined}
+        />
       )}
 
       {activeView === "docs" && (
