@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, lazy, Suspense } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { memoriesApi, type MemoryStats } from "../api/memories";
 import type { AgentMemory, AgentMemorySearchResult } from "@paperclipai/shared";
@@ -16,7 +16,17 @@ import {
   Brain,
   ChevronDown,
   ChevronRight,
+  Activity,
+  Clock,
+  Coins,
+  Hash,
+  Network,
+  List,
 } from "lucide-react";
+
+const MemoryGraph = lazy(() =>
+  import("./MemoryGraph").then((m) => ({ default: m.MemoryGraph })),
+);
 
 /* ------------------------------------------------------------------ */
 /*  Source badge colors                                                 */
@@ -52,9 +62,10 @@ interface MemoryInspectorProps {
   agentId: string;
   companyId?: string;
   className?: string;
+  latestRunId?: string;
 }
 
-export function MemoryInspector({ agentId, className }: MemoryInspectorProps) {
+export function MemoryInspector({ agentId, className, latestRunId }: MemoryInspectorProps) {
   const queryClient = useQueryClient();
   const [searchQuery, setSearchQuery] = useState("");
   const [isSearching, setIsSearching] = useState(false);
@@ -62,6 +73,7 @@ export function MemoryInspector({ agentId, className }: MemoryInspectorProps) {
   const [sourceFilter, setSourceFilter] = useState<string | undefined>();
   const [showArchived, setShowArchived] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [viewMode, setViewMode] = useState<"list" | "graph">("list");
 
   // Fetch memories list
   const { data: memories, isLoading } = useQuery({
@@ -200,6 +212,28 @@ export function MemoryInspector({ agentId, className }: MemoryInspectorProps) {
           {showArchived ? "Hide archived" : "Show archived"}
         </Button>
 
+        {/* View mode toggle */}
+        <div className="flex items-center border border-border rounded-md overflow-hidden">
+          <button
+            onClick={() => setViewMode("list")}
+            className={cn(
+              "h-7 px-2 text-xs flex items-center gap-1 transition-colors",
+              viewMode === "list" ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <List className="h-3 w-3" />
+          </button>
+          <button
+            onClick={() => setViewMode("graph")}
+            className={cn(
+              "h-7 px-2 text-xs flex items-center gap-1 transition-colors",
+              viewMode === "graph" ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <Network className="h-3 w-3" />
+          </button>
+        </div>
+
         {/* Create */}
         <Button
           variant="default"
@@ -228,40 +262,52 @@ export function MemoryInspector({ agentId, className }: MemoryInspectorProps) {
         </p>
       )}
 
+      {/* Graph view */}
+      {viewMode === "graph" && (
+        <Suspense fallback={<p className="text-sm text-muted-foreground">Loading graph...</p>}>
+          <MemoryGraph memories={(memories ?? []) as AgentMemory[]} />
+        </Suspense>
+      )}
+
       {/* Memory list */}
-      {isLoading ? (
-        <p className="text-sm text-muted-foreground">Loading memories...</p>
-      ) : displayItems.length === 0 ? (
-        <div className="text-center py-8">
-          <Brain className="h-8 w-8 text-muted-foreground/30 mx-auto mb-2" />
-          <p className="text-sm text-muted-foreground">
-            {isSearching ? "No memories found matching your search." : "No memories yet. Add one to get started."}
-          </p>
-        </div>
-      ) : (
-        <div className="space-y-2">
-          {displayItems.map((memory) => (
-            <MemoryCard
-              key={memory.id}
-              memory={memory}
-              isEditing={editingId === memory.id}
-              onEdit={() => setEditingId(memory.id)}
-              onCancelEdit={() => setEditingId(null)}
-              onSave={(content) =>
-                updateMutation.mutate({ memoryId: memory.id, data: { content } })
-              }
-              onArchive={() =>
-                updateMutation.mutate({
-                  memoryId: memory.id,
-                  data: { archived: !memory.archived },
-                })
-              }
-              onDelete={() => deleteMutation.mutate(memory.id)}
-              isSaving={updateMutation.isPending}
-              relevance={"relevance" in memory ? (memory as AgentMemorySearchResult).relevance : undefined}
-            />
-          ))}
-        </div>
+      {viewMode === "list" && (
+        <>
+          {isLoading ? (
+            <p className="text-sm text-muted-foreground">Loading memories...</p>
+          ) : displayItems.length === 0 ? (
+            <div className="text-center py-8">
+              <Brain className="h-8 w-8 text-muted-foreground/30 mx-auto mb-2" />
+              <p className="text-sm text-muted-foreground">
+                {isSearching ? "No memories found matching your search." : "No memories yet. Add one to get started."}
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {displayItems.map((memory) => (
+                <MemoryCard
+                  key={memory.id}
+                  memory={memory}
+                  isEditing={editingId === memory.id}
+                  onEdit={() => setEditingId(memory.id)}
+                  onCancelEdit={() => setEditingId(null)}
+                  onSave={(content) =>
+                    updateMutation.mutate({ memoryId: memory.id, data: { content } })
+                  }
+                  onArchive={() =>
+                    updateMutation.mutate({
+                      memoryId: memory.id,
+                      data: { archived: !memory.archived },
+                    })
+                  }
+                  onDelete={() => deleteMutation.mutate(memory.id)}
+                  isSaving={updateMutation.isPending}
+                  relevance={"relevance" in memory ? (memory as AgentMemorySearchResult).relevance : undefined}
+                  isFromLatestRun={!!latestRunId && memory.sourceId === latestRunId}
+                />
+              ))}
+            </div>
+          )}
+        </>
       )}
     </div>
   );
@@ -346,6 +392,7 @@ function MemoryCard({
   onDelete,
   isSaving,
   relevance,
+  isFromLatestRun,
 }: {
   memory: AgentMemory;
   isEditing: boolean;
@@ -356,6 +403,7 @@ function MemoryCard({
   onDelete: () => void;
   isSaving: boolean;
   relevance?: number;
+  isFromLatestRun?: boolean;
 }) {
   const [editContent, setEditContent] = useState(memory.content);
   const [expanded, setExpanded] = useState(false);
@@ -367,6 +415,7 @@ function MemoryCard({
       className={cn(
         "border border-border rounded-lg p-3 space-y-2",
         memory.archived && "opacity-60",
+        isFromLatestRun && "border-l-2 border-l-green-500 dark:border-l-green-400",
       )}
     >
       {/* Header */}
@@ -375,6 +424,11 @@ function MemoryCard({
         {memory.archived && (
           <span className="inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-medium bg-neutral-200 text-neutral-600 dark:bg-neutral-700 dark:text-neutral-300">
             archived
+          </span>
+        )}
+        {isFromLatestRun && (
+          <span className="inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-medium bg-green-100 text-green-700 dark:bg-green-900/50 dark:text-green-300">
+            latest run
           </span>
         )}
         {memory.tokenCount != null && memory.tokenCount > 0 && (
@@ -391,6 +445,11 @@ function MemoryCard({
           {formatRelativeTime(memory.createdAt)}
         </span>
       </div>
+
+      {/* Run metadata (for auto-captured heartbeat_run memories) */}
+      {memory.source === "heartbeat_run" && memory.metadata && (
+        <RunMetadataBar metadata={memory.metadata as Record<string, unknown>} />
+      )}
 
       {/* Content */}
       {isEditing ? (
@@ -466,6 +525,69 @@ function MemoryCard({
       )}
     </div>
   );
+}
+
+/* ------------------------------------------------------------------ */
+/*  Run Metadata Bar (for auto-captured heartbeat_run memories)        */
+/* ------------------------------------------------------------------ */
+
+function RunMetadataBar({ metadata }: { metadata: Record<string, unknown> }) {
+  const outcome = metadata.outcome as string | undefined;
+  const durationMs = metadata.durationMs as number | undefined;
+  const inputTokens = metadata.inputTokens as number | undefined;
+  const outputTokens = metadata.outputTokens as number | undefined;
+  const costUsd = metadata.costUsd as number | undefined;
+  const issueIdentifier = metadata.issueIdentifier as string | undefined;
+
+  const outcomeColor =
+    outcome === "succeeded"
+      ? "text-emerald-600 dark:text-emerald-400"
+      : outcome === "failed"
+        ? "text-red-600 dark:text-red-400"
+        : "text-amber-600 dark:text-amber-400";
+
+  return (
+    <div className="flex items-center gap-3 flex-wrap text-[10px] text-muted-foreground py-1 px-2 rounded bg-muted/30 border border-border/50">
+      {outcome && (
+        <span className={cn("flex items-center gap-0.5 font-medium", outcomeColor)}>
+          <Activity className="h-2.5 w-2.5" />
+          {outcome}
+        </span>
+      )}
+      {issueIdentifier && (
+        <span className="flex items-center gap-0.5">
+          <Hash className="h-2.5 w-2.5" />
+          {issueIdentifier}
+        </span>
+      )}
+      {durationMs != null && (
+        <span className="flex items-center gap-0.5">
+          <Clock className="h-2.5 w-2.5" />
+          {formatDuration(durationMs)}
+        </span>
+      )}
+      {(inputTokens != null || outputTokens != null) && (
+        <span className="flex items-center gap-0.5 font-mono">
+          {(inputTokens ?? 0).toLocaleString()} / {(outputTokens ?? 0).toLocaleString()} tok
+        </span>
+      )}
+      {costUsd != null && (
+        <span className="flex items-center gap-0.5 font-mono">
+          <Coins className="h-2.5 w-2.5" />
+          ${costUsd.toFixed(4)}
+        </span>
+      )}
+    </div>
+  );
+}
+
+function formatDuration(ms: number): string {
+  if (ms < 1000) return `${ms}ms`;
+  const sec = Math.floor(ms / 1000);
+  if (sec < 60) return `${sec}s`;
+  const min = Math.floor(sec / 60);
+  const remainSec = sec % 60;
+  return `${min}m ${remainSec}s`;
 }
 
 /* ------------------------------------------------------------------ */

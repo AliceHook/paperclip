@@ -725,6 +725,7 @@ export function AgentDetail() {
         <MemoryInspector
           agentId={agent.id}
           companyId={resolvedCompanyId ?? undefined}
+          latestRunId={(heartbeats ?? []).find((r) => r.status === "succeeded" || r.status === "failed")?.id}
         />
       )}
 

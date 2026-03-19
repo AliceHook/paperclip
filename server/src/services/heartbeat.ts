@@ -4,6 +4,7 @@ import { and, asc, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import type { Db } from "@paperclipai/db";
 import {
   agents,
+  agentMemories,
   agentRuntimeState,
   agentTaskSessions,
   agentWakeupRequests,
@@ -1049,6 +1050,70 @@ export function heartbeatService(db: Db) {
     });
   }
 
+  async function captureRunMemory(
+    agentId: string,
+    companyId: string,
+    run: typeof heartbeatRuns.$inferSelect,
+    outcome: string,
+  ) {
+    try {
+      const context = parseObject(run.contextSnapshot);
+      const usage = parseObject(run.usageJson);
+      const issueId = readNonEmptyString(context.issueId) ?? readNonEmptyString(context.taskId);
+      const issueIdentifier = readNonEmptyString(context.issueIdentifier);
+      const wakeReason = readNonEmptyString(context.wakeReason);
+
+      const startedAt = run.startedAt ? new Date(run.startedAt).toISOString() : null;
+      const finishedAt = run.finishedAt ? new Date(run.finishedAt).toISOString() : null;
+      const durationMs =
+        run.startedAt && run.finishedAt
+          ? new Date(run.finishedAt).getTime() - new Date(run.startedAt).getTime()
+          : null;
+
+      const inputTokens = asNumber(usage.inputTokens, 0);
+      const outputTokens = asNumber(usage.outputTokens, 0);
+      const costUsd = usage.costUsd != null ? Number(usage.costUsd) : null;
+
+      const parts: string[] = [];
+      parts.push(`Run ${outcome} (${run.id.slice(0, 8)})`);
+      if (issueIdentifier) parts.push(`Issue: ${issueIdentifier}`);
+      else if (issueId) parts.push(`Issue: ${issueId.slice(0, 8)}`);
+      if (wakeReason) parts.push(`Reason: ${wakeReason}`);
+      if (durationMs != null) parts.push(`Duration: ${Math.round(durationMs / 1000)}s`);
+      if (inputTokens || outputTokens) parts.push(`Tokens: ${inputTokens} in / ${outputTokens} out`);
+      if (costUsd != null) parts.push(`Cost: $${costUsd.toFixed(4)}`);
+      if (run.error) parts.push(`Error: ${run.error.slice(0, 200)}`);
+
+      const content = parts.join("\n");
+      const summary = `${outcome === "succeeded" ? "Completed" : outcome} run${issueIdentifier ? ` on ${issueIdentifier}` : ""}`;
+
+      await db.insert(agentMemories).values({
+        companyId,
+        agentId,
+        content,
+        summary,
+        source: "heartbeat_run",
+        sourceId: run.id,
+        tokenCount: inputTokens + outputTokens || null,
+        metadata: {
+          runId: run.id,
+          outcome,
+          issueId: issueId ?? null,
+          issueIdentifier: issueIdentifier ?? null,
+          wakeReason: wakeReason ?? null,
+          startedAt,
+          finishedAt,
+          durationMs,
+          inputTokens,
+          outputTokens,
+          costUsd,
+        },
+      });
+    } catch (err) {
+      logger.warn({ err, runId: run.id, agentId }, "failed to capture run memory");
+    }
+  }
+
   async function executeRun(runId: string) {
     let run = await getRun(runId);
     if (!run) return;
@@ -1557,6 +1622,7 @@ export function heartbeatService(db: Db) {
           },
         });
         await releaseIssueExecutionAndPromote(finalizedRun);
+        await captureRunMemory(agent.id, agent.companyId, finalizedRun, outcome);
       }
 
       if (finalizedRun) {
@@ -1620,6 +1686,7 @@ export function heartbeatService(db: Db) {
           message,
         });
         await releaseIssueExecutionAndPromote(failedRun);
+        await captureRunMemory(agent.id, agent.companyId, failedRun, "failed");
 
         await updateRuntimeState(agent, failedRun, {
           exitCode: null,
