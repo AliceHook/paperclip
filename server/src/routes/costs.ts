@@ -46,6 +46,11 @@ export function costRoutes(db: Db) {
     return (from || to) ? { from, to } : undefined;
   }
 
+  function parsePeriod(query: Record<string, unknown>) {
+    const raw = typeof query.period === "string" ? query.period : "day";
+    return raw === "day" || raw === "week" || raw === "month" ? raw : "day";
+  }
+
   router.get("/companies/:companyId/costs/summary", async (req, res) => {
     const companyId = req.params.companyId as string;
     assertCompanyAccess(req, companyId);
@@ -68,6 +73,13 @@ export function costRoutes(db: Db) {
     const range = parseDateRange(req.query);
     const rows = await costs.byProject(companyId, range);
     res.json(rows);
+  });
+
+  router.get("/companies/:companyId/costs/dashboard", async (req, res) => {
+    const companyId = req.params.companyId as string;
+    assertCompanyAccess(req, companyId);
+    const dashboard = await costs.dashboard(companyId, parsePeriod(req.query));
+    res.json(dashboard);
   });
 
   router.patch("/companies/:companyId/budgets", validate(updateBudgetSchema), async (req, res) => {

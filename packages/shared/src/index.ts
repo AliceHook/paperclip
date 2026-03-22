@@ -94,6 +94,19 @@ export type {
   CostEvent,
   CostSummary,
   CostByAgent,
+  CostDashboardPeriod,
+  CostDashboardBucketAgent,
+  CostDashboardBucket,
+  CostEfficiencyPoint,
+  LiveCostRun,
+  CostDashboardTopRun,
+  CostDashboard,
+  CostDashboardRunSummary,
+  CostDashboardPoint,
+  CostDashboardBarSegment,
+  CostDashboardBarBucket,
+  CostDashboardLiveMeter,
+  CostDashboardData,
   HeartbeatRun,
   HeartbeatRunEvent,
   AgentRuntimeState,
@@ -132,6 +145,22 @@ export type {
   CompanySecret,
   SecretProviderDescriptor,
 } from "./types/index.js";
+
+export {
+  extractUsageMetrics,
+  estimateUsageCostUsd,
+  estimateUsageCostCents,
+  resolveRunCost,
+  getModelPricing,
+  normalizeModelId,
+  startOfPeriod,
+  addPeriods,
+  formatBucketLabel,
+  periodWindowCount,
+  modelPricingTable,
+  type ModelPricing,
+  type UsageMetrics,
+} from "./costing.js";
 
 export {
   createCompanySchema,

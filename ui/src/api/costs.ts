@@ -1,4 +1,4 @@
-import type { CostSummary, CostByAgent } from "@paperclipai/shared";
+import type { CostSummary, CostByAgent, CostDashboard, CostDashboardPeriod } from "@paperclipai/shared";
 import { api } from "./client";
 
 export interface CostByProject {
@@ -24,4 +24,6 @@ export const costsApi = {
     api.get<CostByAgent[]>(`/companies/${companyId}/costs/by-agent${dateParams(from, to)}`),
   byProject: (companyId: string, from?: string, to?: string) =>
     api.get<CostByProject[]>(`/companies/${companyId}/costs/by-project${dateParams(from, to)}`),
+  dashboard: (companyId: string, period: CostDashboardPeriod) =>
+    api.get<CostDashboard>(`/companies/${companyId}/costs/dashboard?period=${period}`),
 };

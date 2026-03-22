@@ -41,7 +41,24 @@ export type {
   CompanySecret,
   SecretProviderDescriptor,
 } from "./secrets.js";
-export type { CostEvent, CostSummary, CostByAgent } from "./cost.js";
+export type {
+  CostEvent,
+  CostSummary,
+  CostByAgent,
+  CostDashboardPeriod,
+  CostDashboardBucketAgent,
+  CostDashboardBucket,
+  CostEfficiencyPoint,
+  LiveCostRun,
+  CostDashboardTopRun,
+  CostDashboard,
+  CostDashboardRunSummary,
+  CostDashboardPoint,
+  CostDashboardBarSegment,
+  CostDashboardBarBucket,
+  CostDashboardLiveMeter,
+  CostDashboardData,
+} from "./cost.js";
 export type {
   HeartbeatRun,
   HeartbeatRunEvent,
