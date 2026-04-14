@@ -1,4 +1,13 @@
-export type MemorySource = "manual" | "heartbeat_run" | "issue" | "tool" | "retrieval" | "system";
+import type { MemoryScope } from "../constants.js";
+
+export type MemorySource =
+  | "manual"
+  | "heartbeat_run"
+  | "session_summary"
+  | "issue"
+  | "tool"
+  | "retrieval"
+  | "system";
 
 export interface AgentMemory {
   id: string;
@@ -11,6 +20,10 @@ export interface AgentMemory {
   tokenCount: number | null;
   metadata: Record<string, unknown> | null;
   archived: boolean;
+  scope: MemoryScope;
+  projectId: string | null;
+  issueId: string | null;
+  expiresAt: string | null;
   createdAt: string;
   updatedAt: string;
 }

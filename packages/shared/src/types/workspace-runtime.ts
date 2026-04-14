@@ -20,6 +20,10 @@ export interface ProjectExecutionWorkspacePolicy {
   branchPolicy?: Record<string, unknown> | null;
   pullRequestPolicy?: Record<string, unknown> | null;
   cleanupPolicy?: Record<string, unknown> | null;
+  contextPolicy?: {
+    maxTokenBudget?: number;
+    enabledLayers?: ("L0" | "L1" | "L2" | "L3")[];
+  };
 }
 
 export interface IssueExecutionWorkspaceSettings {

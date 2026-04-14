@@ -135,6 +135,18 @@ export {
 } from "./memory.js";
 
 export {
+  createIssueRelationSchema,
+  type CreateIssueRelation,
+} from "./issue-relation.js";
+
+export {
+  createLifecycleGateSchema,
+  updateLifecycleGateSchema,
+  type CreateLifecycleGate,
+  type UpdateLifecycleGate,
+} from "./lifecycle-gate.js";
+
+export {
   createCompanyInviteSchema,
   createOpenClawInvitePromptSchema,
   acceptInviteSchema,

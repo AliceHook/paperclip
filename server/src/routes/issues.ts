@@ -5,6 +5,9 @@ import {
   addIssueCommentSchema,
   createIssueAttachmentMetadataSchema,
   createIssueLabelSchema,
+  createIssueRelationSchema,
+  createLifecycleGateSchema,
+  updateLifecycleGateSchema,
   checkoutIssueSchema,
   createIssueSchema,
   linkIssueApprovalSchema,
@@ -19,6 +22,7 @@ import {
   heartbeatService,
   issueApprovalService,
   issueService,
+  lifecycleGateService,
   logActivity,
   projectService,
 } from "../services/index.js";
@@ -37,6 +41,7 @@ export function issueRoutes(db: Db, storage: StorageService) {
   const projectsSvc = projectService(db);
   const goalsSvc = goalService(db);
   const issueApprovalsSvc = issueApprovalService(db);
+  const gatesSvc = lifecycleGateService(db);
   const upload = multer({
     storage: multer.memoryStorage(),
     limits: { fileSize: MAX_ATTACHMENT_BYTES, files: 1 },
@@ -1173,6 +1178,171 @@ export function issueRoutes(db: Db, storage: StorageService) {
       details: {
         attachmentId: removed.id,
       },
+    });
+
+    res.json({ ok: true });
+  });
+
+  // ── Lifecycle Gates ────────────────────────────────────────────
+
+  router.get("/issues/:id/gates", async (req, res) => {
+    const id = req.params.id as string;
+    const issue = await svc.getById(id);
+    if (!issue) {
+      res.status(404).json({ error: "Issue not found" });
+      return;
+    }
+    assertCompanyAccess(req, issue.companyId);
+    const gates = await gatesSvc.listForIssue(id);
+    res.json(gates);
+  });
+
+  router.post("/issues/:id/gates", validate(createLifecycleGateSchema), async (req, res) => {
+    const id = req.params.id as string;
+    const issue = await svc.getById(id);
+    if (!issue) {
+      res.status(404).json({ error: "Issue not found" });
+      return;
+    }
+    assertCompanyAccess(req, issue.companyId);
+
+    const gate = await gatesSvc.createGate(issue.companyId, id, req.body);
+
+    const actor = getActorInfo(req);
+    await logActivity(db, {
+      companyId: issue.companyId,
+      actorType: actor.actorType,
+      actorId: actor.actorId,
+      agentId: actor.agentId,
+      runId: actor.runId,
+      action: "issue.gate_created",
+      entityType: "issue",
+      entityId: id,
+      details: { gateId: gate.id, gateType: req.body.gateType },
+    });
+
+    res.status(201).json(gate);
+  });
+
+  router.patch("/issues/:id/gates/:gateId", validate(updateLifecycleGateSchema), async (req, res) => {
+    const id = req.params.id as string;
+    const gateId = req.params.gateId as string;
+    const issue = await svc.getById(id);
+    if (!issue) {
+      res.status(404).json({ error: "Issue not found" });
+      return;
+    }
+    assertCompanyAccess(req, issue.companyId);
+
+    const gate = await gatesSvc.getById(gateId);
+    if (!gate || gate.issueId !== id) {
+      res.status(404).json({ error: "Gate not found" });
+      return;
+    }
+
+    const actor = getActorInfo(req);
+    const updated = await gatesSvc.updateGateStatus(gateId, req.body, {
+      agentId: actor.agentId,
+      userId: actor.actorType === "user" ? actor.actorId : null,
+    });
+
+    await logActivity(db, {
+      companyId: issue.companyId,
+      actorType: actor.actorType,
+      actorId: actor.actorId,
+      agentId: actor.agentId,
+      runId: actor.runId,
+      action: "issue.gate_updated",
+      entityType: "issue",
+      entityId: id,
+      details: { gateId, status: req.body.status },
+    });
+
+    res.json(updated);
+  });
+
+  // ── Issue Relations (Task DAG) ──────────────────────────────────
+
+  router.get("/issues/:id/relations", async (req, res) => {
+    const id = req.params.id as string;
+    const issue = await svc.getById(id);
+    if (!issue) {
+      res.status(404).json({ error: "Issue not found" });
+      return;
+    }
+    assertCompanyAccess(req, issue.companyId);
+    const relations = await svc.listRelations(id);
+    res.json(relations);
+  });
+
+  router.post("/issues/:id/relations", validate(createIssueRelationSchema), async (req, res) => {
+    const id = req.params.id as string;
+    const issue = await svc.getById(id);
+    if (!issue) {
+      res.status(404).json({ error: "Issue not found" });
+      return;
+    }
+    assertCompanyAccess(req, issue.companyId);
+
+    const actor = getActorInfo(req);
+    const relation = await svc.addRelation(
+      issue.companyId,
+      id,
+      req.body,
+      {
+        agentId: actor.agentId,
+        userId: actor.actorType === "user" ? actor.actorId : null,
+      },
+    );
+
+    await logActivity(db, {
+      companyId: issue.companyId,
+      actorType: actor.actorType,
+      actorId: actor.actorId,
+      agentId: actor.agentId,
+      runId: actor.runId,
+      action: "issue.relation_added",
+      entityType: "issue",
+      entityId: id,
+      details: {
+        relationId: relation.id,
+        targetIssueId: req.body.targetIssueId,
+        relationType: req.body.relationType,
+      },
+    });
+
+    res.status(201).json(relation);
+  });
+
+  router.delete("/issues/:id/relations/:relationId", async (req, res) => {
+    const id = req.params.id as string;
+    const relationId = req.params.relationId as string;
+    const issue = await svc.getById(id);
+    if (!issue) {
+      res.status(404).json({ error: "Issue not found" });
+      return;
+    }
+    assertCompanyAccess(req, issue.companyId);
+
+    const relation = await svc.getRelationById(relationId);
+    if (!relation || (relation.sourceIssueId !== id && relation.targetIssueId !== id)) {
+      res.status(404).json({ error: "Relation not found" });
+      return;
+    }
+
+    await svc.removeRelation(relationId);
+
+    const actor = getActorInfo(req);
+    await logActivity(db, {
+      companyId: issue.companyId,
+      actorType: actor.actorType,
+      actorId: actor.actorId,
+      agentId: actor.agentId,
+      runId: actor.runId,
+      action: "issue.relation_removed",
+      entityType: "issue",
+      entityId: id,
+      details: { relationId },
     });
 
     res.json({ ok: true });

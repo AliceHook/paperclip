@@ -33,3 +33,5 @@ export { activityLog } from "./activity_log.js";
 export { companySecrets } from "./company_secrets.js";
 export { companySecretVersions } from "./company_secret_versions.js";
 export { agentMemories } from "./agent_memories.js";
+export { issueRelations } from "./issue_relations.js";
+export { issueLifecycleGates } from "./issue_lifecycle_gates.js";

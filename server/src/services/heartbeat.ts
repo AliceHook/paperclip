@@ -33,6 +33,8 @@ import {
   releaseRuntimeServicesForRun,
 } from "./workspace-runtime.js";
 import { issueService } from "./issues.js";
+import { memoryService } from "./memory.js";
+import { contextAssemblyService } from "./context-assembly.js";
 import {
   buildExecutionWorkspaceAdapterConfig,
   parseIssueExecutionWorkspaceSettings,
@@ -423,6 +425,7 @@ export function heartbeatService(db: Db) {
   const runLogStore = getRunLogStore();
   const secretsSvc = secretService(db);
   const issuesSvc = issueService(db);
+  const memoriesSvc = memoryService(db);
 
   async function getAgent(agentId: string) {
     return db
@@ -1062,6 +1065,8 @@ export function heartbeatService(db: Db) {
       const issueId = readNonEmptyString(context.issueId) ?? readNonEmptyString(context.taskId);
       const issueIdentifier = readNonEmptyString(context.issueIdentifier);
       const wakeReason = readNonEmptyString(context.wakeReason);
+      const taskKey = deriveTaskKey(context, null);
+      const sessionId = readNonEmptyString(run.sessionIdAfter) ?? readNonEmptyString(run.sessionIdBefore);
 
       const startedAt = run.startedAt ? new Date(run.startedAt).toISOString() : null;
       const finishedAt = run.finishedAt ? new Date(run.finishedAt).toISOString() : null;
@@ -1087,7 +1092,7 @@ export function heartbeatService(db: Db) {
       const content = parts.join("\n");
       const summary = `${outcome === "succeeded" ? "Completed" : outcome} run${issueIdentifier ? ` on ${issueIdentifier}` : ""}`;
 
-      await db.insert(agentMemories).values({
+      const [createdMemory] = await db.insert(agentMemories).values({
         companyId,
         agentId,
         content,
@@ -1100,6 +1105,8 @@ export function heartbeatService(db: Db) {
           outcome,
           issueId: issueId ?? null,
           issueIdentifier: issueIdentifier ?? null,
+          taskKey,
+          sessionId,
           wakeReason: wakeReason ?? null,
           startedAt,
           finishedAt,
@@ -1108,7 +1115,11 @@ export function heartbeatService(db: Db) {
           outputTokens,
           costUsd,
         },
-      });
+      }).returning();
+
+      if (createdMemory) {
+        await memoriesSvc.distillRecentSessionMemories(companyId, agentId, createdMemory.id);
+      }
     } catch (err) {
       logger.warn({ err, runId: run.id, agentId }, "failed to capture run memory");
     }
@@ -1477,6 +1488,25 @@ export function heartbeatService(db: Db) {
           "local agent jwt secret missing or invalid; running without injected PAPERCLIP_API_KEY",
         );
       }
+      // Assemble scoped context (L0–L3)
+      const contextPolicy = projectExecutionWorkspacePolicy?.contextPolicy;
+      let assembledContext;
+      try {
+        const ctxSvc = contextAssemblyService(db);
+        assembledContext = await ctxSvc.assemble({
+          companyId: agent.companyId,
+          agentId: agent.id,
+          issueId: issueId ?? undefined,
+          projectId: executionProjectId ?? undefined,
+          wakeReason: readNonEmptyString(context.wakeReason) ?? undefined,
+          maxTokenBudget: contextPolicy?.maxTokenBudget,
+          enabledLayers: contextPolicy?.enabledLayers as ("L0" | "L1" | "L2" | "L3")[] | undefined,
+        });
+        context.paperclipContext = assembledContext;
+      } catch (err) {
+        logger.warn({ err, runId: run.id, agentId: agent.id }, "context assembly failed; continuing without assembled context");
+      }
+
       const adapterResult = await adapter.execute({
         runId: run.id,
         agent,
@@ -1486,6 +1516,7 @@ export function heartbeatService(db: Db) {
         onLog,
         onMeta: onAdapterMeta,
         authToken: authToken ?? undefined,
+        assembledContext,
       });
       const adapterManagedRuntimeServices = adapterResult.runtimeServices
         ? await persistAdapterManagedRuntimeServices({

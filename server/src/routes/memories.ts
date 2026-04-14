@@ -27,7 +27,11 @@ export function memoryRoutes(db: Db) {
     assertCompanyAccess(req, agent.companyId);
 
     const source = req.query.source as string | undefined;
+    const scope = req.query.scope as string | undefined;
+    const projectId = req.query.projectId as string | undefined;
     const includeArchived = req.query.includeArchived === "true";
+    const includeProjectScope = req.query.includeProjectScope === "true";
+    const includeTeamScope = req.query.includeTeamScope === "true";
     const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : 50;
     const offset = req.query.offset ? parseInt(req.query.offset as string, 10) : 0;
 
@@ -35,7 +39,11 @@ export function memoryRoutes(db: Db) {
       companyId: agent.companyId,
       agentId,
       source,
+      scope,
+      projectId,
       includeArchived,
+      includeProjectScope,
+      includeTeamScope,
       limit: Math.min(limit, 100),
       offset,
     });
@@ -82,7 +90,7 @@ export function memoryRoutes(db: Db) {
       action: "memory.created",
       entityType: "agent_memory",
       entityId: memory.id,
-      details: { source: memory.source },
+      details: { source: memory.source, scope: memory.scope },
     });
 
     res.status(201).json(memory);
@@ -181,6 +189,24 @@ export function memoryRoutes(db: Db) {
 
     const stats = await memories.stats(agent.companyId, agentId);
     res.json(stats);
+  });
+
+  // List project-scoped memories across all agents
+  router.get("/companies/:companyId/projects/:projectId/memories", async (req, res) => {
+    const companyId = req.params.companyId as string;
+    const projectId = req.params.projectId as string;
+    assertCompanyAccess(req, companyId);
+
+    const includeArchived = req.query.includeArchived === "true";
+    const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : 50;
+    const offset = req.query.offset ? parseInt(req.query.offset as string, 10) : 0;
+
+    const result = await memories.listByProject(companyId, projectId, {
+      includeArchived,
+      limit: Math.min(limit, 100),
+      offset,
+    });
+    res.json(result);
   });
 
   return router;

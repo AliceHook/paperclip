@@ -79,6 +79,15 @@ export type {
 } from "./access.js";
 export type { AgentMemory, AgentMemorySearchResult, MemorySource } from "./memory.js";
 export type {
+  ContextLayerLevel,
+  ContextSection,
+  ContextLayer,
+  ContextAssemblyResult,
+  ContextPolicy,
+} from "./context-protocol.js";
+export type { IssueRelation, IssueRelationView } from "./issue-relation.js";
+export type { IssueLifecycleGate } from "./lifecycle-gate.js";
+export type {
   CompanyPortabilityInclude,
   CompanyPortabilitySecretRequirement,
   CompanyPortabilityCompanyManifestEntry,

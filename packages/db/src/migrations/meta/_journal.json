@@ -204,6 +204,20 @@
       "when": 1773862289478,
       "tag": "0028_exotic_black_tom",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1774035000000,
+      "tag": "0029_memory_fts",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1776172795372,
+      "tag": "0030_real_paladin",
+      "breakpoints": true
     }
   ]
 }

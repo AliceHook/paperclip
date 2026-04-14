@@ -15,6 +15,8 @@ export { sidebarBadgeService } from "./sidebar-badges.js";
 export { accessService } from "./access.js";
 export { companyPortabilityService } from "./company-portability.js";
 export { memoryService, type MemoryFilters } from "./memory.js";
+export { lifecycleGateService } from "./lifecycle-gates.js";
+export { contextAssemblyService } from "./context-assembly.js";
 export { logActivity, type LogActivityInput } from "./activity-log.js";
 export { notifyHireApproved, type NotifyHireApprovedInput } from "./hire-hook.js";
 export { publishLiveEvent, subscribeCompanyLiveEvents } from "./live-events.js";

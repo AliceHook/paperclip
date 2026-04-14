@@ -94,6 +94,25 @@ export interface AdapterInvocationMeta {
   context?: Record<string, unknown>;
 }
 
+export interface ContextAssemblyResultCompact {
+  layers: Array<{
+    level: string;
+    label: string;
+    tokenBudget: number;
+    tokenCount: number;
+    sections: Array<{
+      key: string;
+      content: string;
+      tokenCount: number;
+      priority: number;
+      source: string;
+    }>;
+  }>;
+  totalTokens: number;
+  truncatedSections: string[];
+  warnings: string[];
+}
+
 export interface AdapterExecutionContext {
   runId: string;
   agent: AdapterAgent;
@@ -103,6 +122,7 @@ export interface AdapterExecutionContext {
   onLog: (stream: "stdout" | "stderr", chunk: string) => Promise<void>;
   onMeta?: (meta: AdapterInvocationMeta) => Promise<void>;
   authToken?: string;
+  assembledContext?: ContextAssemblyResultCompact;
 }
 
 export interface AdapterModel {

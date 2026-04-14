@@ -31,6 +31,10 @@ export {
   JOIN_REQUEST_TYPES,
   JOIN_REQUEST_STATUSES,
   PERMISSION_KEYS,
+  ISSUE_RELATION_TYPES,
+  ISSUE_LIFECYCLE_GATE_TYPES,
+  ISSUE_LIFECYCLE_GATE_STATUSES,
+  MEMORY_SCOPES,
   type CompanyStatus,
   type DeploymentMode,
   type DeploymentExposure,
@@ -61,6 +65,10 @@ export {
   type JoinRequestType,
   type JoinRequestStatus,
   type PermissionKey,
+  type IssueRelationType,
+  type IssueLifecycleGateType,
+  type IssueLifecycleGateStatus,
+  type MemoryScope,
 } from "./constants.js";
 
 export type {
@@ -140,10 +148,18 @@ export type {
   AgentMemory,
   AgentMemorySearchResult,
   MemorySource,
+  IssueRelation,
+  IssueRelationView,
+  IssueLifecycleGate,
   EnvBinding,
   AgentEnvConfig,
   CompanySecret,
   SecretProviderDescriptor,
+  ContextLayerLevel,
+  ContextSection,
+  ContextLayer,
+  ContextAssemblyResult,
+  ContextPolicy,
 } from "./types/index.js";
 
 export {
@@ -279,6 +295,12 @@ export {
   type CreateMemory,
   type UpdateMemory,
   type SearchMemory,
+  createIssueRelationSchema,
+  type CreateIssueRelation,
+  createLifecycleGateSchema,
+  updateLifecycleGateSchema,
+  type CreateLifecycleGate,
+  type UpdateLifecycleGate,
 } from "./validators/index.js";
 
 export { API_PREFIX, API } from "./api.js";

@@ -35,6 +35,7 @@ const MemoryGraph = lazy(() =>
 const sourceBadgeColors: Record<string, string> = {
   manual: "bg-blue-100 text-blue-700 dark:bg-blue-900/50 dark:text-blue-300",
   heartbeat_run: "bg-cyan-100 text-cyan-700 dark:bg-cyan-900/50 dark:text-cyan-300",
+  session_summary: "bg-rose-100 text-rose-700 dark:bg-rose-900/50 dark:text-rose-300",
   issue: "bg-violet-100 text-violet-700 dark:bg-violet-900/50 dark:text-violet-300",
   tool: "bg-amber-100 text-amber-700 dark:bg-amber-900/50 dark:text-amber-300",
   retrieval: "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300",
@@ -195,6 +196,7 @@ export function MemoryInspector({ agentId, className, latestRunId }: MemoryInspe
           <option value="">All sources</option>
           <option value="manual">manual</option>
           <option value="heartbeat_run">heartbeat_run</option>
+          <option value="session_summary">session_summary</option>
           <option value="issue">issue</option>
           <option value="tool">tool</option>
           <option value="retrieval">retrieval</option>
@@ -450,6 +452,9 @@ function MemoryCard({
       {memory.source === "heartbeat_run" && memory.metadata && (
         <RunMetadataBar metadata={memory.metadata as Record<string, unknown>} />
       )}
+      {memory.source === "session_summary" && memory.metadata && (
+        <SessionSummaryBar metadata={memory.metadata as Record<string, unknown>} />
+      )}
 
       {/* Content */}
       {isEditing ? (
@@ -577,6 +582,57 @@ function RunMetadataBar({ metadata }: { metadata: Record<string, unknown> }) {
           ${costUsd.toFixed(4)}
         </span>
       )}
+    </div>
+  );
+}
+
+function SessionSummaryBar({ metadata }: { metadata: Record<string, unknown> }) {
+  const issueIdentifier = metadata.issueIdentifier as string | undefined;
+  const sessionId = metadata.sessionId as string | undefined;
+  const sourceMemoryCount = metadata.sourceMemoryCount as number | undefined;
+  const totalInputTokens = metadata.totalInputTokens as number | undefined;
+  const totalOutputTokens = metadata.totalOutputTokens as number | undefined;
+  const totalCostUsd = metadata.totalCostUsd as number | undefined;
+  const outcomeCounts = metadata.outcomeCounts as Record<string, number> | undefined;
+
+  const outcomes = outcomeCounts
+    ? Object.entries(outcomeCounts)
+        .map(([outcome, count]) => `${outcome}=${count}`)
+        .join(", ")
+    : null;
+
+  return (
+    <div className="flex items-center gap-3 flex-wrap text-[10px] text-muted-foreground py-1 px-2 rounded bg-muted/30 border border-border/50">
+      <span className="flex items-center gap-0.5 font-medium text-rose-700 dark:text-rose-300">
+        <Brain className="h-2.5 w-2.5" />
+        distilled session
+      </span>
+      {issueIdentifier && (
+        <span className="flex items-center gap-0.5">
+          <Hash className="h-2.5 w-2.5" />
+          {issueIdentifier}
+        </span>
+      )}
+      {sessionId && (
+        <span className="font-mono">
+          session {sessionId.slice(0, 8)}
+        </span>
+      )}
+      {sourceMemoryCount != null && (
+        <span>{sourceMemoryCount} runs</span>
+      )}
+      {(totalInputTokens != null || totalOutputTokens != null) && (
+        <span className="font-mono">
+          {(totalInputTokens ?? 0).toLocaleString()} / {(totalOutputTokens ?? 0).toLocaleString()} tok
+        </span>
+      )}
+      {totalCostUsd != null && (
+        <span className="flex items-center gap-0.5 font-mono">
+          <Coins className="h-2.5 w-2.5" />
+          ${totalCostUsd.toFixed(4)}
+        </span>
+      )}
+      {outcomes && <span>{outcomes}</span>}
     </div>
   );
 }

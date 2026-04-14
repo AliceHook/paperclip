@@ -107,16 +107,33 @@ export const AGENT_ICON_NAMES = [
 ] as const;
 export type AgentIconName = (typeof AGENT_ICON_NAMES)[number];
 
+export const ISSUE_RELATION_TYPES = ["depends_on", "related", "duplicate"] as const;
+export type IssueRelationType = (typeof ISSUE_RELATION_TYPES)[number];
+
 export const ISSUE_STATUSES = [
   "backlog",
   "todo",
   "in_progress",
+  "self_verified",
+  "integration_ready",
   "in_review",
   "done",
   "blocked",
   "cancelled",
 ] as const;
 export type IssueStatus = (typeof ISSUE_STATUSES)[number];
+
+export const ISSUE_LIFECYCLE_GATE_TYPES = [
+  "tests_pass",
+  "lint_clean",
+  "review_approved",
+  "ci_green",
+  "custom",
+] as const;
+export type IssueLifecycleGateType = (typeof ISSUE_LIFECYCLE_GATE_TYPES)[number];
+
+export const ISSUE_LIFECYCLE_GATE_STATUSES = ["pending", "passed", "failed", "skipped"] as const;
+export type IssueLifecycleGateStatus = (typeof ISSUE_LIFECYCLE_GATE_STATUSES)[number];
 
 export const ISSUE_PRIORITIES = ["critical", "high", "medium", "low"] as const;
 export type IssuePriority = (typeof ISSUE_PRIORITIES)[number];
@@ -148,6 +165,9 @@ export const PROJECT_COLORS = [
   "#06b6d4", // cyan
   "#3b82f6", // blue
 ] as const;
+
+export const MEMORY_SCOPES = ["private", "project", "team", "ephemeral"] as const;
+export type MemoryScope = (typeof MEMORY_SCOPES)[number];
 
 export const APPROVAL_TYPES = ["hire_agent", "approve_ceo_strategy"] as const;
 export type ApprovalType = (typeof APPROVAL_TYPES)[number];

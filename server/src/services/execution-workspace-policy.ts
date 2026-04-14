@@ -99,7 +99,8 @@ export function resolveExecutionWorkspaceMode(input: {
   if (input.legacyUseProjectWorkspace === false) {
     return "agent_default";
   }
-  return "project_primary";
+  // P0.2: Default changed from "project_primary" to "isolated" for safer execution isolation
+  return "isolated";
 }
 
 export function buildExecutionWorkspaceAdapterConfig(input: {

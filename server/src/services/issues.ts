@@ -11,6 +11,8 @@ import {
   issueLabels,
   issueComments,
   issueReadStates,
+  issueLifecycleGates,
+  issueRelations,
   issues,
   labels,
   projectWorkspaces,
@@ -23,12 +25,31 @@ import {
   parseProjectExecutionWorkspacePolicy,
 } from "./execution-workspace-policy.js";
 
-const ALL_ISSUE_STATUSES = ["backlog", "todo", "in_progress", "in_review", "blocked", "done", "cancelled"];
+const ALL_ISSUE_STATUSES = [
+  "backlog", "todo", "in_progress", "self_verified", "integration_ready",
+  "in_review", "blocked", "done", "cancelled",
+];
+
+const ALLOWED_TRANSITIONS: Record<string, string[]> = {
+  backlog: ["todo", "cancelled"],
+  todo: ["in_progress", "blocked", "cancelled"],
+  in_progress: ["self_verified", "done", "blocked", "cancelled"],
+  self_verified: ["integration_ready", "in_progress", "blocked", "cancelled"],
+  integration_ready: ["in_review", "in_progress", "blocked", "cancelled"],
+  in_review: ["done", "in_progress", "blocked", "cancelled"],
+  blocked: ["todo", "in_progress", "cancelled"],
+  done: ["todo"],
+  cancelled: ["todo"],
+};
 
 function assertTransition(from: string, to: string) {
   if (from === to) return;
   if (!ALL_ISSUE_STATUSES.includes(to)) {
     throw conflict(`Unknown issue status: ${to}`);
+  }
+  const allowed = ALLOWED_TRANSITIONS[from];
+  if (allowed && !allowed.includes(to)) {
+    throw conflict(`Cannot transition from ${from} to ${to}`);
   }
 }
 
@@ -718,6 +739,47 @@ export function issueService(db: Db) {
       }
       if (patch.status === "in_progress" && !nextAssigneeAgentId && !nextAssigneeUserId) {
         throw unprocessable("in_progress issues require an assignee");
+      }
+      // Block transition to in_progress if issue has unresolved depends_on relations
+      if (issueData.status === "in_progress" && existing.status !== "in_progress") {
+        const [depRow] = await db
+          .select({ count: sql<number>`count(*)` })
+          .from(issueRelations)
+          .innerJoin(issues, eq(issueRelations.targetIssueId, issues.id))
+          .where(
+            and(
+              eq(issueRelations.sourceIssueId, id),
+              eq(issueRelations.relationType, "depends_on"),
+              sql`${issues.status} NOT IN ('done', 'cancelled')`,
+            ),
+          );
+        if (Number(depRow?.count ?? 0) > 0) {
+          throw conflict("Cannot start issue: unresolved dependencies exist");
+        }
+      }
+      // Enforce lifecycle gates on transitions
+      if (issueData.status === "integration_ready" && existing.status === "self_verified") {
+        const gates = await db
+          .select()
+          .from(issueLifecycleGates)
+          .where(
+            and(
+              eq(issueLifecycleGates.issueId, id),
+              eq(issueLifecycleGates.gateType, "tests_pass"),
+            ),
+          );
+        if (gates.length > 0 && !gates.every((g) => g.status === "passed" || g.status === "skipped")) {
+          throw conflict("Cannot advance to integration_ready: tests_pass gate not satisfied");
+        }
+      }
+      if (issueData.status === "in_review" && existing.status === "integration_ready") {
+        const gates = await db
+          .select()
+          .from(issueLifecycleGates)
+          .where(eq(issueLifecycleGates.issueId, id));
+        if (gates.length > 0 && !gates.every((g) => g.status === "passed" || g.status === "skipped")) {
+          throw conflict("Cannot advance to in_review: not all gates passed");
+        }
       }
       if (issueData.assigneeAgentId) {
         await assertAssignableAgent(existing.companyId, issueData.assigneeAgentId);
@@ -1428,6 +1490,158 @@ export function issueService(db: Db) {
         .then((rows) => rows[0]);
 
       return Number(result?.count ?? 0);
+    },
+
+    // ── Issue Relations (Task DAG) ──────────────────────────────────
+
+    listRelations: async (issueId: string) => {
+      const sourceAlias = db
+        .select({
+          id: issues.id,
+          title: issues.title,
+          status: issues.status,
+          identifier: issues.identifier,
+        })
+        .from(issues)
+        .as("src");
+
+      const targetAlias = db
+        .select({
+          id: issues.id,
+          title: issues.title,
+          status: issues.status,
+          identifier: issues.identifier,
+        })
+        .from(issues)
+        .as("tgt");
+
+      const rows = await db
+        .select({
+          relation: issueRelations,
+          sourceIssue: {
+            id: sourceAlias.id,
+            title: sourceAlias.title,
+            status: sourceAlias.status,
+            identifier: sourceAlias.identifier,
+          },
+          targetIssue: {
+            id: targetAlias.id,
+            title: targetAlias.title,
+            status: targetAlias.status,
+            identifier: targetAlias.identifier,
+          },
+        })
+        .from(issueRelations)
+        .innerJoin(sourceAlias, eq(issueRelations.sourceIssueId, sourceAlias.id))
+        .innerJoin(targetAlias, eq(issueRelations.targetIssueId, targetAlias.id))
+        .where(
+          or(
+            eq(issueRelations.sourceIssueId, issueId),
+            eq(issueRelations.targetIssueId, issueId),
+          ),
+        )
+        .orderBy(desc(issueRelations.createdAt));
+
+      return rows.map((row) => ({
+        ...row.relation,
+        sourceIssue: row.sourceIssue,
+        targetIssue: row.targetIssue,
+      }));
+    },
+
+    addRelation: async (
+      companyId: string,
+      sourceIssueId: string,
+      data: { targetIssueId: string; relationType: string },
+      actor: { agentId?: string | null; userId?: string | null },
+    ) => {
+      if (sourceIssueId === data.targetIssueId) {
+        throw unprocessable("Cannot create a relation from an issue to itself");
+      }
+
+      const target = await db
+        .select({ id: issues.id, companyId: issues.companyId })
+        .from(issues)
+        .where(eq(issues.id, data.targetIssueId))
+        .then((rows) => rows[0] ?? null);
+
+      if (!target) throw notFound("Target issue not found");
+      if (target.companyId !== companyId) {
+        throw unprocessable("Target issue must belong to the same company");
+      }
+
+      const [created] = await db
+        .insert(issueRelations)
+        .values({
+          companyId,
+          sourceIssueId,
+          targetIssueId: data.targetIssueId,
+          relationType: data.relationType,
+          createdByAgentId: actor.agentId ?? null,
+          createdByUserId: actor.userId ?? null,
+        })
+        .returning();
+
+      return created;
+    },
+
+    removeRelation: async (relationId: string) =>
+      db
+        .delete(issueRelations)
+        .where(eq(issueRelations.id, relationId))
+        .returning()
+        .then((rows) => rows[0] ?? null),
+
+    getRelationById: async (relationId: string) =>
+      db
+        .select()
+        .from(issueRelations)
+        .where(eq(issueRelations.id, relationId))
+        .then((rows) => rows[0] ?? null),
+
+    getUnresolvedDependencies: async (issueId: string) => {
+      const deps = await db
+        .select({
+          relation: issueRelations,
+          targetId: issues.id,
+          targetStatus: issues.status,
+          targetTitle: issues.title,
+          targetIdentifier: issues.identifier,
+        })
+        .from(issueRelations)
+        .innerJoin(issues, eq(issueRelations.targetIssueId, issues.id))
+        .where(
+          and(
+            eq(issueRelations.sourceIssueId, issueId),
+            eq(issueRelations.relationType, "depends_on"),
+            sql`${issues.status} NOT IN ('done', 'cancelled')`,
+          ),
+        );
+
+      return deps.map((row) => ({
+        ...row.relation,
+        targetIssue: {
+          id: row.targetId,
+          status: row.targetStatus,
+          title: row.targetTitle,
+          identifier: row.targetIdentifier,
+        },
+      }));
+    },
+
+    isBlocked: async (issueId: string) => {
+      const [row] = await db
+        .select({ count: sql<number>`count(*)` })
+        .from(issueRelations)
+        .innerJoin(issues, eq(issueRelations.targetIssueId, issues.id))
+        .where(
+          and(
+            eq(issueRelations.sourceIssueId, issueId),
+            eq(issueRelations.relationType, "depends_on"),
+            sql`${issues.status} NOT IN ('done', 'cancelled')`,
+          ),
+        );
+      return Number(row?.count ?? 0) > 0;
     },
   };
 }
