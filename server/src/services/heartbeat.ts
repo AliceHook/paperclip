@@ -8,6 +8,7 @@ import {
   agentRuntimeState,
   agentTaskSessions,
   agentWakeupRequests,
+  companies,
   heartbeatRunEvents,
   heartbeatRuns,
   costEvents,
@@ -45,6 +46,9 @@ import {
 const MAX_LIVE_LOG_CHUNK_BYTES = 8 * 1024;
 const HEARTBEAT_MAX_CONCURRENT_RUNS_DEFAULT = 1;
 const HEARTBEAT_MAX_CONCURRENT_RUNS_MAX = 10;
+const HEARTBEAT_DEFAULT_TIMEOUT_SEC = 60 * 60;
+const HEARTBEAT_DEFAULT_FAILURE_CIRCUIT_BREAKER_THRESHOLD = 3;
+const HEARTBEAT_DEFAULT_MAX_TOKENS_PER_TASK = 250_000;
 const DEFERRED_WAKE_CONTEXT_KEY = "_paperclipWakeContext";
 const startLocksByAgent = new Map<string, Promise<void>>();
 const REPO_ONLY_CWD_SENTINEL = "/__paperclip_repo_only__";
@@ -57,6 +61,12 @@ function normalizeMaxConcurrentRuns(value: unknown) {
   const parsed = Math.floor(asNumber(value, HEARTBEAT_MAX_CONCURRENT_RUNS_DEFAULT));
   if (!Number.isFinite(parsed)) return HEARTBEAT_MAX_CONCURRENT_RUNS_DEFAULT;
   return Math.max(HEARTBEAT_MAX_CONCURRENT_RUNS_DEFAULT, Math.min(HEARTBEAT_MAX_CONCURRENT_RUNS_MAX, parsed));
+}
+
+function normalizeNonNegativeInteger(value: unknown, fallback: number) {
+  const parsed = Math.floor(asNumber(value, fallback));
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.max(0, parsed);
 }
 
 async function withAgentStartLock<T>(agentId: string, fn: () => Promise<T>) {
@@ -822,6 +832,18 @@ export function heartbeatService(db: Db) {
       intervalSec: Math.max(0, asNumber(heartbeat.intervalSec, 0)),
       wakeOnDemand: asBoolean(heartbeat.wakeOnDemand ?? heartbeat.wakeOnAssignment ?? heartbeat.wakeOnOnDemand ?? heartbeat.wakeOnAutomation, true),
       maxConcurrentRuns: normalizeMaxConcurrentRuns(heartbeat.maxConcurrentRuns),
+      timeoutSec: normalizeNonNegativeInteger(
+        heartbeat.timeoutSec ?? heartbeat.runTimeoutSec,
+        HEARTBEAT_DEFAULT_TIMEOUT_SEC,
+      ),
+      failureCircuitBreakerThreshold: normalizeNonNegativeInteger(
+        heartbeat.failureCircuitBreakerThreshold ?? heartbeat.failureThreshold,
+        HEARTBEAT_DEFAULT_FAILURE_CIRCUIT_BREAKER_THRESHOLD,
+      ),
+      maxTokensPerTask: normalizeNonNegativeInteger(
+        heartbeat.maxTokensPerTask ?? heartbeat.taskTokenLimit,
+        HEARTBEAT_DEFAULT_MAX_TOKENS_PER_TASK,
+      ),
     };
   }
 
@@ -914,6 +936,224 @@ export function heartbeatService(db: Db) {
     }
   }
 
+  async function getCompany(companyId: string) {
+    return db
+      .select()
+      .from(companies)
+      .where(eq(companies.id, companyId))
+      .then((rows) => rows[0] ?? null);
+  }
+
+  async function pauseAgentForGuardrail(agentId: string, reason: string) {
+    const updated = await db
+      .update(agents)
+      .set({ status: "paused", updatedAt: new Date() })
+      .where(eq(agents.id, agentId))
+      .returning()
+      .then((rows) => rows[0] ?? null);
+
+    if (updated) {
+      publishLiveEvent({
+        companyId: updated.companyId,
+        type: "agent.status",
+        payload: {
+          agentId: updated.id,
+          status: updated.status,
+          outcome: "paused",
+          reason,
+        },
+      });
+    }
+  }
+
+  async function pauseCompanyForGuardrail(companyId: string, reason: string) {
+    const updated = await db
+      .update(companies)
+      .set({ status: "paused", updatedAt: new Date() })
+      .where(eq(companies.id, companyId))
+      .returning()
+      .then((rows) => rows[0] ?? null);
+
+    if (updated) {
+      logger.warn({ companyId: updated.id, status: updated.status, reason }, "company paused by guardrail");
+    }
+  }
+
+  async function sumIssueRunTokens(companyId: string, issueId: string) {
+    const [{ total }] = await db
+      .select({
+        total: sql<number>`
+          coalesce(sum(
+            coalesce((${heartbeatRuns.usageJson} ->> 'inputTokens')::int, (${heartbeatRuns.usageJson} ->> 'input_tokens')::int, 0) +
+            coalesce((${heartbeatRuns.usageJson} ->> 'outputTokens')::int, (${heartbeatRuns.usageJson} ->> 'output_tokens')::int, 0) +
+            coalesce((${heartbeatRuns.usageJson} ->> 'cachedInputTokens')::int, (${heartbeatRuns.usageJson} ->> 'cached_input_tokens')::int, 0)
+          ), 0)::int
+        `,
+      })
+      .from(heartbeatRuns)
+      .where(
+        and(
+          eq(heartbeatRuns.companyId, companyId),
+          sql`${heartbeatRuns.contextSnapshot} ->> 'issueId' = ${issueId}`,
+        ),
+      );
+    return Number(total ?? 0);
+  }
+
+  async function failRunGuardrail(input: {
+    run: typeof heartbeatRuns.$inferSelect;
+    status?: "failed" | "timed_out";
+    error: string;
+    errorCode: string;
+    level?: "warn" | "error";
+  }) {
+    const finishedAt = new Date();
+    const status = input.status ?? "failed";
+    const failedRun = await setRunStatus(input.run.id, status, {
+      finishedAt,
+      error: input.error,
+      errorCode: input.errorCode,
+    });
+    await setWakeupStatus(input.run.wakeupRequestId, status, {
+      finishedAt,
+      error: input.error,
+    });
+    if (failedRun) {
+      await appendRunEvent(failedRun, 1, {
+        eventType: "guardrail",
+        stream: "system",
+        level: input.level ?? "error",
+        message: input.error,
+        payload: { errorCode: input.errorCode },
+      });
+      await releaseIssueExecutionAndPromote(failedRun);
+      await captureRunMemory(failedRun.agentId, failedRun.companyId, failedRun, status);
+    }
+    await finalizeAgentStatus(input.run.agentId, status);
+    runningProcesses.delete(input.run.id);
+    await startNextQueuedRunForAgent(input.run.agentId);
+    return failedRun;
+  }
+
+  async function evaluatePreflightGuardrails(
+    agent: typeof agents.$inferSelect,
+    run: typeof heartbeatRuns.$inferSelect,
+    context: Record<string, unknown>,
+  ) {
+    const policy = parseHeartbeatPolicy(agent);
+    const company = await getCompany(agent.companyId);
+    if (!company) {
+      return { error: "Company not found", errorCode: "company_not_found" };
+    }
+
+    if (company.status === "paused") {
+      await pauseAgentForGuardrail(agent.id, "company_paused");
+      return {
+        error: "Company is paused; heartbeat blocked by control-plane guardrail",
+        errorCode: "company_paused",
+      };
+    }
+
+    if (company.budgetMonthlyCents > 0 && company.spentMonthlyCents >= company.budgetMonthlyCents) {
+      await pauseCompanyForGuardrail(company.id, "company_budget_exceeded");
+      await pauseAgentForGuardrail(agent.id, "company_budget_exceeded");
+      return {
+        error: "Company monthly budget exceeded; heartbeat blocked by budget hard-stop",
+        errorCode: "company_budget_exceeded",
+      };
+    }
+
+    if (agent.budgetMonthlyCents > 0 && agent.spentMonthlyCents >= agent.budgetMonthlyCents) {
+      await pauseAgentForGuardrail(agent.id, "agent_budget_exceeded");
+      return {
+        error: "Agent monthly budget exceeded; heartbeat blocked by budget hard-stop",
+        errorCode: "agent_budget_exceeded",
+      };
+    }
+
+    const issueId = readNonEmptyString(context.issueId);
+    if (issueId && policy.maxTokensPerTask > 0) {
+      const usedTokens = await sumIssueRunTokens(run.companyId, issueId);
+      if (usedTokens >= policy.maxTokensPerTask) {
+        return {
+          error: `Task token limit exceeded (${usedTokens}/${policy.maxTokensPerTask}); heartbeat blocked`,
+          errorCode: "task_token_limit_exceeded",
+        };
+      }
+    }
+
+    return null;
+  }
+
+  async function applyPostRunBudgetGuardrails(agent: typeof agents.$inferSelect) {
+    const [updatedAgent, company] = await Promise.all([
+      getAgent(agent.id),
+      getCompany(agent.companyId),
+    ]);
+
+    if (
+      updatedAgent &&
+      updatedAgent.budgetMonthlyCents > 0 &&
+      updatedAgent.spentMonthlyCents >= updatedAgent.budgetMonthlyCents &&
+      updatedAgent.status !== "paused" &&
+      updatedAgent.status !== "terminated"
+    ) {
+      await pauseAgentForGuardrail(updatedAgent.id, "agent_budget_exceeded");
+    }
+
+    if (
+      company &&
+      company.budgetMonthlyCents > 0 &&
+      company.spentMonthlyCents >= company.budgetMonthlyCents &&
+      company.status !== "paused" &&
+      company.status !== "archived"
+    ) {
+      await pauseCompanyForGuardrail(company.id, "company_budget_exceeded");
+      await pauseAgentForGuardrail(agent.id, "company_budget_exceeded");
+    }
+  }
+
+  async function applyFailureCircuitBreaker(
+    agent: typeof agents.$inferSelect,
+    run: typeof heartbeatRuns.$inferSelect,
+    outcome: "succeeded" | "failed" | "cancelled" | "timed_out",
+    seq: number,
+  ) {
+    if (outcome !== "failed" && outcome !== "timed_out") return;
+
+    const policy = parseHeartbeatPolicy(agent);
+    const threshold = policy.failureCircuitBreakerThreshold;
+    if (threshold <= 0) return;
+
+    const recentRuns = await db
+      .select({ id: heartbeatRuns.id, status: heartbeatRuns.status })
+      .from(heartbeatRuns)
+      .where(
+        and(
+          eq(heartbeatRuns.companyId, agent.companyId),
+          eq(heartbeatRuns.agentId, agent.id),
+          inArray(heartbeatRuns.status, ["succeeded", "failed", "timed_out", "cancelled"]),
+        ),
+      )
+      .orderBy(desc(heartbeatRuns.createdAt))
+      .limit(threshold);
+
+    if (recentRuns.length < threshold) return;
+    if (!recentRuns.every((recentRun) => recentRun.status === "failed" || recentRun.status === "timed_out")) return;
+
+    await pauseAgentForGuardrail(agent.id, "failure_circuit_breaker");
+    await appendRunEvent(run, seq, {
+      eventType: "guardrail",
+      stream: "system",
+      level: "error",
+      message: `failure circuit breaker opened after ${threshold} consecutive failed runs`,
+      payload: {
+        threshold,
+        recentRunIds: recentRuns.map((recentRun) => recentRun.id),
+      },
+    });
+  }
+
   async function reapOrphanedRuns(opts?: { staleThresholdMs?: number }) {
     const staleThresholdMs = opts?.staleThresholdMs ?? 0;
     const now = new Date();
@@ -966,6 +1206,72 @@ export function heartbeatService(db: Db) {
     return { reaped: reaped.length, runIds: reaped };
   }
 
+  async function watchdogActiveRuns(now = new Date()) {
+    const activeRuns = await db
+      .select()
+      .from(heartbeatRuns)
+      .where(inArray(heartbeatRuns.status, ["queued", "running"]));
+
+    let checked = 0;
+    let timedOut = 0;
+    let failed = 0;
+    const runIds: string[] = [];
+
+    for (const run of activeRuns) {
+      checked += 1;
+      const agent = await getAgent(run.agentId);
+      if (!agent) {
+        const failedRun = await failRunGuardrail({
+          run,
+          error: "Agent not found",
+          errorCode: "agent_not_found",
+        });
+        if (failedRun) {
+          failed += 1;
+          runIds.push(run.id);
+        }
+        continue;
+      }
+
+      const policy = parseHeartbeatPolicy(agent);
+      const timeoutSec = policy.timeoutSec;
+      if (timeoutSec <= 0) continue;
+
+      const startedAt = run.startedAt ? new Date(run.startedAt).getTime() : null;
+      const referenceMs = startedAt ?? new Date(run.createdAt).getTime();
+      if (now.getTime() - referenceMs < timeoutSec * 1000) continue;
+
+      const running = runningProcesses.get(run.id);
+      if (running) {
+        running.child.kill("SIGTERM");
+        const graceMs = Math.max(1, running.graceSec) * 1000;
+        setTimeout(() => {
+          if (!running.child.killed) {
+            running.child.kill("SIGKILL");
+          }
+        }, graceMs);
+      }
+
+      const timeoutRun = await failRunGuardrail({
+        run,
+        status: "timed_out",
+        error: `Heartbeat watchdog timed out after ${timeoutSec}s`,
+        errorCode: "watchdog_timeout",
+      });
+      if (timeoutRun) {
+        timedOut += 1;
+        runIds.push(run.id);
+        await applyFailureCircuitBreaker(agent, timeoutRun, "timed_out", 2);
+      }
+    }
+
+    if (timedOut > 0 || failed > 0) {
+      logger.warn({ checked, timedOut, failed, runIds }, "heartbeat watchdog finalized stale runs");
+    }
+
+    return { checked, timedOut, failed, runIds };
+  }
+
   async function updateRuntimeState(
     agent: typeof agents.$inferSelect,
     run: typeof heartbeatRuns.$inferSelect,
@@ -1010,13 +1316,23 @@ export function heartbeatService(db: Db) {
     }
 
     if (additionalCostCents > 0) {
-      await db
-        .update(agents)
-        .set({
-          spentMonthlyCents: sql`${agents.spentMonthlyCents} + ${additionalCostCents}`,
-          updatedAt: new Date(),
-        })
-        .where(eq(agents.id, agent.id));
+      await Promise.all([
+        db
+          .update(agents)
+          .set({
+            spentMonthlyCents: sql`${agents.spentMonthlyCents} + ${additionalCostCents}`,
+            updatedAt: new Date(),
+          })
+          .where(eq(agents.id, agent.id)),
+        db
+          .update(companies)
+          .set({
+            spentMonthlyCents: sql`${companies.spentMonthlyCents} + ${additionalCostCents}`,
+            updatedAt: new Date(),
+          })
+          .where(eq(companies.id, agent.companyId)),
+      ]);
+      await applyPostRunBudgetGuardrails(agent);
     }
   }
 
@@ -1024,6 +1340,7 @@ export function heartbeatService(db: Db) {
     return withAgentStartLock(agentId, async () => {
       const agent = await getAgent(agentId);
       if (!agent) return [];
+      if (agent.status === "paused" || agent.status === "terminated" || agent.status === "pending_approval") return [];
       const policy = parseHeartbeatPolicy(agent);
       const runningCount = await countRunningRunsForAgent(agentId);
       const availableSlots = Math.max(0, policy.maxConcurrentRuns - runningCount);
@@ -1157,6 +1474,16 @@ export function heartbeatService(db: Db) {
 
     const runtime = await ensureRuntimeState(agent);
     const context = parseObject(run.contextSnapshot);
+    const preflightGuardrail = await evaluatePreflightGuardrails(agent, run, context);
+    if (preflightGuardrail) {
+      await failRunGuardrail({
+        run,
+        error: preflightGuardrail.error,
+        errorCode: preflightGuardrail.errorCode,
+      });
+      return;
+    }
+
     const taskKey = deriveTaskKey(context, null);
     const sessionCodec = getAdapterSessionCodec(agent.adapterType);
     const issueId = readNonEmptyString(context.issueId);
@@ -1225,6 +1552,10 @@ export function heartbeatService(db: Db) {
       agent.companyId,
       mergedConfig,
     );
+    const heartbeatPolicy = parseHeartbeatPolicy(agent);
+    if (heartbeatPolicy.timeoutSec > 0 && asNumber(resolvedConfig.timeoutSec, 0) <= 0) {
+      resolvedConfig.timeoutSec = heartbeatPolicy.timeoutSec;
+    }
     const issueRef = issueId
       ? await db
           .select({
@@ -1578,6 +1909,8 @@ export function heartbeatService(db: Db) {
       const latestRun = await getRun(run.id);
       if (latestRun?.status === "cancelled") {
         outcome = "cancelled";
+      } else if (latestRun?.status === "timed_out") {
+        outcome = "timed_out";
       } else if (adapterResult.timedOut) {
         outcome = "timed_out";
       } else if ((adapterResult.exitCode ?? 0) === 0 && !adapterResult.errorMessage) {
@@ -1660,6 +1993,7 @@ export function heartbeatService(db: Db) {
         await updateRuntimeState(agent, finalizedRun, adapterResult, {
           legacySessionId: nextSessionState.legacySessionId,
         });
+        await applyFailureCircuitBreaker(agent, finalizedRun, outcome, seq++);
         if (taskKey) {
           if (adapterResult.clearSession || (!nextSessionState.params && !nextSessionState.displayId)) {
             await clearTaskSessions(agent.companyId, agent.id, {
@@ -1727,6 +2061,7 @@ export function heartbeatService(db: Db) {
         }, {
           legacySessionId: runtimeForAdapter.sessionId,
         });
+        await applyFailureCircuitBreaker(agent, failedRun, "failed", seq++);
 
         if (taskKey && (previousSessionParams || previousSessionDisplayId || taskSession)) {
           await upsertTaskSession({
@@ -2489,6 +2824,7 @@ export function heartbeatService(db: Db) {
     wakeup: enqueueWakeup,
 
     reapOrphanedRuns,
+    watchdogActiveRuns,
 
     tickTimers: async (now = new Date()) => {
       const allAgents = await db.select().from(agents);

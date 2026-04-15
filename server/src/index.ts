@@ -528,6 +528,12 @@ export async function startServer(): Promise<StartedServer> {
         .catch((err) => {
           logger.error({ err }, "heartbeat timer tick failed");
         });
+
+      void heartbeat
+        .watchdogActiveRuns(new Date())
+        .catch((err) => {
+          logger.error({ err }, "heartbeat watchdog tick failed");
+        });
   
       // Periodically reap orphaned runs (5-min staleness threshold)
       void heartbeat
