@@ -13,6 +13,7 @@ import {
   heartbeatRuns,
   costEvents,
   issues,
+  issueLifecycleGates,
   projects,
   projectWorkspaces,
 } from "@paperclipai/db";
@@ -1113,6 +1114,58 @@ export function heartbeatService(db: Db) {
     }
   }
 
+  async function autoUpdateGateFromRun(
+    run: typeof heartbeatRuns.$inferSelect,
+    agent: typeof agents.$inferSelect,
+    outcome: "succeeded" | "failed" | "cancelled" | "timed_out",
+  ) {
+    try {
+      const ctx = parseObject(run.contextSnapshot);
+      if (ctx.wakeReason !== "gate_check_requested") return;
+
+      const issueId = typeof ctx.issueId === "string" ? ctx.issueId : null;
+      if (!issueId) return;
+
+      // Find the gate assigned to this agent for this issue
+      let gateId = typeof ctx.gateId === "string" ? ctx.gateId : null;
+      if (!gateId) {
+        // Fallback: look up by assignedAgentId in gateConfig
+        const gates = await db
+          .select()
+          .from(issueLifecycleGates)
+          .where(
+            and(
+              eq(issueLifecycleGates.issueId, issueId),
+              eq(issueLifecycleGates.status, "pending"),
+            ),
+          );
+        const match = gates.find(
+          (g) => (g.gateConfig as Record<string, unknown> | null)?.assignedAgentId === agent.id,
+        );
+        if (match) gateId = match.id;
+      }
+      if (!gateId) return;
+
+      const newStatus = outcome === "succeeded" ? "passed" : "failed";
+      await db
+        .update(issueLifecycleGates)
+        .set({
+          status: newStatus,
+          checkedAt: new Date(),
+          checkedByAgentId: agent.id,
+          updatedAt: new Date(),
+          resultDetail: outcome === "succeeded"
+            ? { summary: "Agent run completed successfully" }
+            : { summary: `Agent run ${outcome}` },
+        })
+        .where(eq(issueLifecycleGates.id, gateId));
+
+      logger.info({ gateId, issueId, agentId: agent.id, status: newStatus }, "auto-updated gate from run outcome");
+    } catch (err) {
+      logger.warn({ err, runId: run.id }, "failed to auto-update gate from run");
+    }
+  }
+
   async function applyFailureCircuitBreaker(
     agent: typeof agents.$inferSelect,
     run: typeof heartbeatRuns.$inferSelect,
@@ -1987,6 +2040,7 @@ export function heartbeatService(db: Db) {
         });
         await releaseIssueExecutionAndPromote(finalizedRun);
         await captureRunMemory(agent.id, agent.companyId, finalizedRun, outcome);
+        await autoUpdateGateFromRun(finalizedRun, agent, outcome);
       }
 
       if (finalizedRun) {

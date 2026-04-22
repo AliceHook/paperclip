@@ -1,6 +1,8 @@
 import { Router, type Request, type Response } from "express";
 import multer from "multer";
 import type { Db } from "@paperclipai/db";
+import { agents } from "@paperclipai/db";
+import { eq, and } from "drizzle-orm";
 import {
   addIssueCommentSchema,
   createIssueAttachmentMetadataSchema,
@@ -18,6 +20,7 @@ import { validate } from "../middleware/validate.js";
 import {
   accessService,
   agentService,
+  companyService,
   goalService,
   heartbeatService,
   issueApprovalService,
@@ -42,6 +45,7 @@ export function issueRoutes(db: Db, storage: StorageService) {
   const goalsSvc = goalService(db);
   const issueApprovalsSvc = issueApprovalService(db);
   const gatesSvc = lifecycleGateService(db);
+  const companySvc = companyService(db);
   const upload = multer({
     storage: multer.memoryStorage(),
     limits: { fileSize: MAX_ATTACHMENT_BYTES, files: 1 },
@@ -437,6 +441,23 @@ export function issueRoutes(db: Db, storage: StorageService) {
       details: { title: issue.title, identifier: issue.identifier },
     });
 
+    // Auto-provision lifecycle gates from company gate policies
+    void (async () => {
+      try {
+        const company = await companySvc.getById(companyId);
+        const policies = (company?.settings as Record<string, unknown> | null)?.gatePolicies;
+        if (Array.isArray(policies) && policies.length > 0) {
+          await gatesSvc.provisionFromPolicy(companyId, issue.id, policies as Array<{
+            gateType: string;
+            assignedAgentId?: string;
+            gateConfig?: Record<string, unknown>;
+          }>);
+        }
+      } catch (err) {
+        logger.warn({ err, issueId: issue.id }, "failed to auto-provision gates from policy");
+      }
+    })();
+
     if (issue.assigneeAgentId && issue.status !== "backlog") {
       void heartbeat
         .wakeup(issue.assigneeAgentId, {
@@ -604,6 +625,30 @@ export function issueRoutes(db: Db, storage: StorageService) {
           requestedByActorId: actor.actorId,
           contextSnapshot: { issueId: issue.id, source: "issue.status_change" },
         });
+      }
+
+      // Wake QA agents assigned to gates when issue transitions to self_verified
+      if (req.body.status === "self_verified" && existing.status !== "self_verified") {
+        try {
+          const gates = await gatesSvc.listForIssue(issue.id);
+          for (const gate of gates) {
+            if (gate.status !== "pending") continue;
+            const assignedAgentId = (gate.gateConfig as Record<string, unknown> | null)?.assignedAgentId as string | undefined;
+            if (!assignedAgentId) continue;
+            if (wakeups.has(assignedAgentId)) continue;
+            wakeups.set(assignedAgentId, {
+              source: "automation",
+              triggerDetail: "system",
+              reason: "gate_check_requested",
+              payload: { issueId: issue.id, gateId: gate.id, gateType: gate.gateType },
+              requestedByActorType: actor.actorType,
+              requestedByActorId: actor.actorId,
+              contextSnapshot: { issueId: issue.id, gateId: gate.id, gateType: gate.gateType, source: "issue.gate_check" },
+            });
+          }
+        } catch (err) {
+          logger.warn({ err, issueId: issue.id }, "failed to wake gate agents on self_verified");
+        }
       }
 
       if (commentBody && comment) {
@@ -1257,6 +1302,42 @@ export function issueRoutes(db: Db, storage: StorageService) {
       entityId: id,
       details: { gateId, status: req.body.status },
     });
+
+    // When a gate is resolved, check if ALL gates for this issue are now resolved.
+    // If so, wake the Watchdog agent (role=watchdog) for summary/notification.
+    if (req.body.status === "passed" || req.body.status === "skipped" || req.body.status === "failed") {
+      void (async () => {
+        try {
+          const allGates = await gatesSvc.listForIssue(id);
+          const allResolved = allGates.length > 0 && allGates.every(
+            (g) => g.status === "passed" || g.status === "skipped" || g.status === "failed",
+          );
+          if (!allResolved) return;
+
+          const [watchdog] = await db
+            .select()
+            .from(agents)
+            .where(and(eq(agents.companyId, issue.companyId), eq(agents.role, "watchdog")));
+          if (!watchdog) return;
+
+          const summary = {
+            issueId: issue.id,
+            identifier: issue.identifier,
+            gates: allGates.map((g) => ({ id: g.id, type: g.gateType, status: g.status })),
+            allPassed: allGates.every((g) => g.status === "passed" || g.status === "skipped"),
+          };
+          await heartbeat.wakeup(watchdog.id, {
+            source: "automation",
+            triggerDetail: "system",
+            reason: "all_gates_resolved",
+            payload: summary,
+            contextSnapshot: { issueId: issue.id, source: "gate.all_resolved" },
+          });
+        } catch (err) {
+          logger.warn({ err, issueId: id, gateId }, "failed to wake watchdog after gate resolution");
+        }
+      })();
+    }
 
     res.json(updated);
   });

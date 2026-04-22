@@ -78,5 +78,34 @@ export function lifecycleGateService(db: Db) {
         .set({ status: "pending", checkedAt: null, resultDetail: null, updatedAt: new Date() })
         .where(eq(issueLifecycleGates.issueId, issueId))
         .returning(),
+
+    /**
+     * Provision gates from a company's gate policy (settings.gatePolicies).
+     * Each policy entry: { gateType, assignedAgentId?, gateConfig? }
+     */
+    provisionFromPolicy: async (
+      companyId: string,
+      issueId: string,
+      policies: Array<{ gateType: string; assignedAgentId?: string; gateConfig?: Record<string, unknown> }>,
+    ) => {
+      const created = [];
+      for (const policy of policies) {
+        const gateConfig: Record<string, unknown> = { ...policy.gateConfig };
+        if (policy.assignedAgentId) {
+          gateConfig.assignedAgentId = policy.assignedAgentId;
+        }
+        const [gate] = await db
+          .insert(issueLifecycleGates)
+          .values({
+            companyId,
+            issueId,
+            gateType: policy.gateType,
+            gateConfig: Object.keys(gateConfig).length > 0 ? gateConfig : null,
+          })
+          .returning();
+        created.push(gate);
+      }
+      return created;
+    },
   };
 }

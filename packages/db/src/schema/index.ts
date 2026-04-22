@@ -35,3 +35,4 @@ export { companySecretVersions } from "./company_secret_versions.js";
 export { agentMemories } from "./agent_memories.js";
 export { issueRelations } from "./issue_relations.js";
 export { issueLifecycleGates } from "./issue_lifecycle_gates.js";
+export { routingRules, routingDecisions } from "./routing_rules.js";

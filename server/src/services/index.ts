@@ -18,6 +18,7 @@ export { memoryService, type MemoryFilters } from "./memory.js";
 export { lifecycleGateService } from "./lifecycle-gates.js";
 export { contextAssemblyService } from "./context-assembly.js";
 export { logActivity, type LogActivityInput } from "./activity-log.js";
+export { routingRuleService } from "./routing-rules.js";
 export { notifyHireApproved, type NotifyHireApprovedInput } from "./hire-hook.js";
 export { publishLiveEvent, subscribeCompanyLiveEvents } from "./live-events.js";
 export { reconcilePersistedRuntimeServicesOnStartup } from "./workspace-runtime.js";

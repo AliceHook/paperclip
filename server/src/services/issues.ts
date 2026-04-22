@@ -781,6 +781,16 @@ export function issueService(db: Db) {
           throw conflict("Cannot advance to in_review: not all gates passed");
         }
       }
+      // Block transition to done if lifecycle gates exist and are not all resolved
+      if (issueData.status === "done" && existing.status !== "cancelled") {
+        const gates = await db
+          .select()
+          .from(issueLifecycleGates)
+          .where(eq(issueLifecycleGates.issueId, id));
+        if (gates.length > 0 && !gates.every((g) => g.status === "passed" || g.status === "skipped")) {
+          throw conflict("Cannot mark as done: not all lifecycle gates are resolved");
+        }
+      }
       if (issueData.assigneeAgentId) {
         await assertAssignableAgent(existing.companyId, issueData.assigneeAgentId);
       }
