@@ -1,4 +1,5 @@
 import { useState, useMemo, useCallback } from "react";
+import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
 import { flattenSpans } from "@/lib/trace-adapter";
 import type { TraceSpan } from "@evilmartians/agent-prism-types";
@@ -23,6 +24,7 @@ export function TreeView({
   selectedSpan,
   onSpanSelect,
 }: TreeViewProps) {
+  const { t } = useTranslation();
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => {
     // Auto-expand root + first level
     const ids = new Set<string>();
@@ -87,7 +89,7 @@ export function TreeView({
           <Input
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search spans..."
+            placeholder={t("components.trace.searchSpans")}
             className="h-7 pl-7 text-xs"
           />
         </div>
@@ -95,7 +97,7 @@ export function TreeView({
           type="button"
           onClick={expandAll}
           className="p-1 rounded-md hover:bg-accent text-muted-foreground"
-          title="Expand all"
+          title={t("components.trace.expandAll")}
         >
           <ChevronsUpDown className="h-3.5 w-3.5" />
         </button>
@@ -103,7 +105,7 @@ export function TreeView({
           type="button"
           onClick={collapseAll}
           className="p-1 rounded-md hover:bg-accent text-muted-foreground"
-          title="Collapse all"
+          title={t("components.trace.collapseAll")}
         >
           <ChevronsDownUp className="h-3.5 w-3.5" />
         </button>
@@ -113,7 +115,7 @@ export function TreeView({
       <div className="flex-1 overflow-y-auto">
         {filteredSpans.length === 0 ? (
           <p className="text-xs text-muted-foreground p-4 text-center">
-            {searchQuery ? "No matching spans" : "No spans to display"}
+            {searchQuery ? t("components.trace.noMatching") : t("components.trace.noSpans")}
           </p>
         ) : (
           filteredSpans.map((span) => (

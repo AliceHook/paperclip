@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback, useMemo, type ChangeEvent } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { useDialog } from "../context/DialogContext";
 import { useCompany } from "../context/CompanyContext";
 import { issuesApi } from "../api/issues";
@@ -149,25 +150,52 @@ function clearDraft() {
   localStorage.removeItem(DRAFT_KEY);
 }
 
-const statuses = [
-  { value: "backlog", label: "Backlog", color: issueStatusText.backlog ?? issueStatusTextDefault },
-  { value: "todo", label: "Todo", color: issueStatusText.todo ?? issueStatusTextDefault },
-  { value: "in_progress", label: "In Progress", color: issueStatusText.in_progress ?? issueStatusTextDefault },
-  { value: "in_review", label: "In Review", color: issueStatusText.in_review ?? issueStatusTextDefault },
-  { value: "done", label: "Done", color: issueStatusText.done ?? issueStatusTextDefault },
-];
-
-const priorities = [
-  { value: "critical", label: "Critical", icon: AlertTriangle, color: priorityColor.critical ?? priorityColorDefault },
-  { value: "high", label: "High", icon: ArrowUp, color: priorityColor.high ?? priorityColorDefault },
-  { value: "medium", label: "Medium", icon: Minus, color: priorityColor.medium ?? priorityColorDefault },
-  { value: "low", label: "Low", icon: ArrowDown, color: priorityColor.low ?? priorityColorDefault },
-];
-
 export function NewIssueDialog() {
   const { newIssueOpen, newIssueDefaults, closeNewIssue } = useDialog();
   const { companies, selectedCompanyId, selectedCompany } = useCompany();
   const queryClient = useQueryClient();
+  const { t } = useTranslation();
+
+  const statuses = [
+    { value: "backlog", label: t("status.backlog"), color: issueStatusText.backlog ?? issueStatusTextDefault },
+    { value: "todo", label: t("status.todo"), color: issueStatusText.todo ?? issueStatusTextDefault },
+    { value: "in_progress", label: t("status.in_progress"), color: issueStatusText.in_progress ?? issueStatusTextDefault },
+    { value: "in_review", label: t("status.in_review"), color: issueStatusText.in_review ?? issueStatusTextDefault },
+    { value: "done", label: t("status.done"), color: issueStatusText.done ?? issueStatusTextDefault },
+  ];
+
+  const priorities = [
+    { value: "critical", label: t("priority.critical"), icon: AlertTriangle, color: priorityColor.critical ?? priorityColorDefault },
+    { value: "high", label: t("priority.high"), icon: ArrowUp, color: priorityColor.high ?? priorityColorDefault },
+    { value: "medium", label: t("priority.medium"), icon: Minus, color: priorityColor.medium ?? priorityColorDefault },
+    { value: "low", label: t("priority.low"), icon: ArrowDown, color: priorityColor.low ?? priorityColorDefault },
+  ];
+
+  const ISSUE_THINKING_EFFORT_LABELS = useMemo<
+    Record<"claude_local" | "codex_local" | "opencode_local", Array<{ value: string; label: string }>>
+  >(() => ({
+    claude_local: [
+      { value: "", label: t("dialog.newIssue.effortDefault") },
+      { value: "low", label: t("priority.low") },
+      { value: "medium", label: t("priority.medium") },
+      { value: "high", label: t("priority.high") },
+    ],
+    codex_local: [
+      { value: "", label: t("dialog.newIssue.effortDefault") },
+      { value: "minimal", label: t("dialog.newIssue.effortMinimal") },
+      { value: "low", label: t("priority.low") },
+      { value: "medium", label: t("priority.medium") },
+      { value: "high", label: t("priority.high") },
+    ],
+    opencode_local: [
+      { value: "", label: t("dialog.newIssue.effortDefault") },
+      { value: "minimal", label: t("dialog.newIssue.effortMinimal") },
+      { value: "low", label: t("priority.low") },
+      { value: "medium", label: t("priority.medium") },
+      { value: "high", label: t("priority.high") },
+      { value: "max", label: t("dialog.newIssue.effortMax") },
+    ],
+  }), [t]);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [status, setStatus] = useState("todo");
@@ -270,7 +298,7 @@ export function NewIssueDialog() {
 
   const uploadDescriptionImage = useMutation({
     mutationFn: async (file: File) => {
-      if (!effectiveCompanyId) throw new Error("No company selected");
+      if (!effectiveCompanyId) throw new Error(t("pages.issueDetail.noCompanySelected"));
       return assetsApi.uploadImage(effectiveCompanyId, file, "issues/drafts");
     },
   });
@@ -482,18 +510,18 @@ export function NewIssueDialog() {
   const currentProjectSupportsExecutionWorkspace = Boolean(currentProjectExecutionWorkspacePolicy?.enabled);
   const assigneeOptionsTitle =
     assigneeAdapterType === "claude_local"
-      ? "Claude options"
+      ? t("dialog.newIssue.optionsTitleClaude")
       : assigneeAdapterType === "codex_local"
-        ? "Codex options"
+        ? t("dialog.newIssue.optionsTitleCodex")
         : assigneeAdapterType === "opencode_local"
-          ? "OpenCode options"
-        : "Agent options";
+          ? t("dialog.newIssue.optionsTitleOpenCode")
+          : t("dialog.newIssue.optionsTitleAgent");
   const thinkingEffortOptions =
     assigneeAdapterType === "codex_local"
-      ? ISSUE_THINKING_EFFORT_OPTIONS.codex_local
+      ? ISSUE_THINKING_EFFORT_LABELS.codex_local
       : assigneeAdapterType === "opencode_local"
-        ? ISSUE_THINKING_EFFORT_OPTIONS.opencode_local
-      : ISSUE_THINKING_EFFORT_OPTIONS.claude_local;
+        ? ISSUE_THINKING_EFFORT_LABELS.opencode_local
+      : ISSUE_THINKING_EFFORT_LABELS.claude_local;
   const recentAssigneeIds = useMemo(() => getRecentAssigneeIds(), [newIssueOpen]);
   const assigneeOptions = useMemo<InlineEntityOption[]>(
     () =>
@@ -646,7 +674,7 @@ export function NewIssueDialog() {
               </PopoverContent>
             </Popover>
             <span className="text-muted-foreground/60">&rsaquo;</span>
-            <span>New issue</span>
+            <span>{t("dialog.newIssue.title")}</span>
           </div>
           <div className="flex items-center gap-1">
             <Button
@@ -672,7 +700,7 @@ export function NewIssueDialog() {
         <div className="px-4 pt-4 pb-2 shrink-0">
           <textarea
             className="w-full text-lg font-semibold bg-transparent outline-none resize-none overflow-hidden placeholder:text-muted-foreground/50"
-            placeholder="Issue title"
+            placeholder={t("dialog.newIssue.placeholderTitle")}
             rows={1}
             value={title}
             onChange={(e) => {
@@ -697,16 +725,16 @@ export function NewIssueDialog() {
         <div className="px-4 pb-2 shrink-0">
           <div className="overflow-x-auto overscroll-x-contain">
             <div className="inline-flex items-center gap-2 text-sm text-muted-foreground flex-wrap sm:flex-nowrap sm:min-w-max">
-              <span>For</span>
+              <span>{t("dialog.newIssue.for")}</span>
               <InlineEntitySelector
                 ref={assigneeSelectorRef}
                 value={assigneeId}
                 options={assigneeOptions}
-                placeholder="Assignee"
+                placeholder={t("dialog.newIssue.assignee")}
                 disablePortal
-                noneLabel="No assignee"
-                searchPlaceholder="Search assignees..."
-                emptyMessage="No assignees found."
+                noneLabel={t("dialog.newIssue.noAssignee")}
+                searchPlaceholder={t("dialog.newIssue.searchAssignees")}
+                emptyMessage={t("dialog.newIssue.noAssigneesFound")}
                 onChange={(id) => { if (id) trackRecentAssignee(id); setAssigneeId(id); }}
                 onConfirm={() => {
                   projectSelectorRef.current?.focus();
@@ -718,7 +746,7 @@ export function NewIssueDialog() {
                       <span className="truncate">{option.label}</span>
                     </>
                   ) : (
-                    <span className="text-muted-foreground">Assignee</span>
+                    <span className="text-muted-foreground">{t("dialog.newIssue.assignee")}</span>
                   )
                 }
                 renderOption={(option) => {
@@ -732,16 +760,16 @@ export function NewIssueDialog() {
                   );
                 }}
               />
-              <span>in</span>
+              <span>{t("dialog.newIssue.in")}</span>
               <InlineEntitySelector
                 ref={projectSelectorRef}
                 value={projectId}
                 options={projectOptions}
-                placeholder="Project"
+                placeholder={t("dialog.newIssue.project")}
                 disablePortal
-                noneLabel="No project"
-                searchPlaceholder="Search projects..."
-                emptyMessage="No projects found."
+                noneLabel={t("dialog.newIssue.noProject")}
+                searchPlaceholder={t("dialog.newIssue.searchProjects")}
+                emptyMessage={t("dialog.newIssue.noProjectsFound")}
                 onChange={handleProjectChange}
                 onConfirm={() => {
                   descriptionEditorRef.current?.focus();
@@ -756,7 +784,7 @@ export function NewIssueDialog() {
                       <span className="truncate">{option.label}</span>
                     </>
                   ) : (
-                    <span className="text-muted-foreground">Project</span>
+                    <span className="text-muted-foreground">{t("dialog.newIssue.project")}</span>
                   )
                 }
                 renderOption={(option) => {
@@ -781,9 +809,9 @@ export function NewIssueDialog() {
           <div className="px-4 pb-2 shrink-0">
             <div className="flex items-center justify-between rounded-md border border-border px-3 py-2">
               <div className="space-y-0.5">
-                <div className="text-xs font-medium">Use isolated issue checkout</div>
+                <div className="text-xs font-medium">{t("dialog.newIssue.isolatedCheckoutTitle")}</div>
                 <div className="text-[11px] text-muted-foreground">
-                  Create an issue-specific execution workspace instead of using the project's primary checkout.
+                  {t("dialog.newIssue.isolatedCheckoutDesc")}
                 </div>
               </div>
               <button
@@ -817,20 +845,20 @@ export function NewIssueDialog() {
             {assigneeOptionsOpen && (
               <div className="mt-2 rounded-md border border-border p-3 bg-muted/20 space-y-3">
                 <div className="space-y-1.5">
-                  <div className="text-xs text-muted-foreground">Model</div>
+                  <div className="text-xs text-muted-foreground">{t("pages.newAgent.model")}</div>
                   <InlineEntitySelector
                     value={assigneeModelOverride}
                     options={modelOverrideOptions}
-                    placeholder="Default model"
+                    placeholder={t("dialog.newIssue.defaultModel")}
                     disablePortal
-                    noneLabel="Default model"
-                    searchPlaceholder="Search models..."
-                    emptyMessage="No models found."
+                    noneLabel={t("dialog.newIssue.defaultModel")}
+                    searchPlaceholder={t("dialog.newIssue.searchModels")}
+                    emptyMessage={t("dialog.newIssue.noModelsFound")}
                     onChange={setAssigneeModelOverride}
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <div className="text-xs text-muted-foreground">Thinking effort</div>
+                  <div className="text-xs text-muted-foreground">{t("dialog.newIssue.thinkingEffort")}</div>
                   <div className="flex items-center gap-1.5 flex-wrap">
                     {thinkingEffortOptions.map((option) => (
                       <button
@@ -848,7 +876,7 @@ export function NewIssueDialog() {
                 </div>
                 {assigneeAdapterType === "claude_local" && (
                   <div className="flex items-center justify-between rounded-md border border-border px-2 py-1.5">
-                    <div className="text-xs text-muted-foreground">Enable Chrome (--chrome)</div>
+                    <div className="text-xs text-muted-foreground">{t("dialog.newIssue.enableChrome")}</div>
                     <button
                       className={cn(
                         "relative inline-flex h-5 w-9 items-center rounded-full transition-colors",
@@ -876,7 +904,7 @@ export function NewIssueDialog() {
             ref={descriptionEditorRef}
             value={description}
             onChange={setDescription}
-            placeholder="Add description..."
+            placeholder={t("pages.issueDetail.addDescriptionPlaceholder")}
             bordered={false}
             mentions={mentionOptions}
             contentClassName={cn("text-sm text-muted-foreground pb-12", expanded ? "min-h-[220px]" : "min-h-[120px]")}
@@ -926,7 +954,7 @@ export function NewIssueDialog() {
                 ) : (
                   <>
                     <Minus className="h-3 w-3 text-muted-foreground" />
-                    Priority
+                    {t("dialog.newIssue.priority")}
                   </>
                 )}
               </button>
@@ -951,7 +979,7 @@ export function NewIssueDialog() {
           {/* Labels chip (placeholder) */}
           <button className="inline-flex items-center gap-1.5 rounded-md border border-border px-2 py-1 text-xs hover:bg-accent/50 transition-colors text-muted-foreground">
             <Tag className="h-3 w-3" />
-            Labels
+            {t("dialog.newIssue.labels")}
           </button>
 
           {/* Attach image chip */}
@@ -968,7 +996,7 @@ export function NewIssueDialog() {
             disabled={uploadDescriptionImage.isPending}
           >
             <Paperclip className="h-3 w-3" />
-            {uploadDescriptionImage.isPending ? "Uploading..." : "Image"}
+            {uploadDescriptionImage.isPending ? t("pages.issueDetail.uploading") : t("dialog.newIssue.image")}
           </button>
 
           {/* More (dates) */}
@@ -981,11 +1009,11 @@ export function NewIssueDialog() {
             <PopoverContent className="w-44 p-1" align="start">
               <button className="flex items-center gap-2 w-full px-2 py-1.5 text-xs rounded hover:bg-accent/50 text-muted-foreground">
                 <Calendar className="h-3 w-3" />
-                Start date
+                {t("dialog.newIssue.startDate")}
               </button>
               <button className="flex items-center gap-2 w-full px-2 py-1.5 text-xs rounded hover:bg-accent/50 text-muted-foreground">
                 <Calendar className="h-3 w-3" />
-                Due date
+                {t("dialog.newIssue.dueDate")}
               </button>
             </PopoverContent>
           </Popover>
@@ -1000,14 +1028,14 @@ export function NewIssueDialog() {
             onClick={discardDraft}
             disabled={!hasDraft && !loadDraft()}
           >
-            Discard Draft
+            {t("dialog.newIssue.discardDraft")}
           </Button>
           <Button
             size="sm"
             disabled={!title.trim() || createIssue.isPending}
             onClick={handleSubmit}
           >
-            {createIssue.isPending ? "Creating..." : "Create Issue"}
+            {createIssue.isPending ? t("dialog.newIssue.creating") : t("dialog.newIssue.create")}
           </Button>
         </div>
       </DialogContent>

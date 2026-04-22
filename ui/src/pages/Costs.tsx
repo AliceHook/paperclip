@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Link } from "@/lib/router";
 import { useQuery } from "@tanstack/react-query";
 import type { CostDashboardBucket, CostDashboardPeriod, CostEfficiencyPoint, LiveCostRun } from "@paperclipai/shared";
@@ -14,10 +15,10 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Activity, DollarSign, TrendingUp, Zap } from "lucide-react";
 
-const PERIOD_OPTIONS: Array<{ value: CostDashboardPeriod; label: string; subtitle: string }> = [
-  { value: "day", label: "Daily", subtitle: "Last 14 days" },
-  { value: "week", label: "Weekly", subtitle: "Last 12 weeks" },
-  { value: "month", label: "Monthly", subtitle: "Last 12 months" },
+const PERIOD_OPTIONS: Array<{ value: CostDashboardPeriod; labelKey: string; subtitleKey: string }> = [
+  { value: "day", labelKey: "pages.costs.periodDaily", subtitleKey: "pages.costs.periodDailySubtitle" },
+  { value: "week", labelKey: "pages.costs.periodWeekly", subtitleKey: "pages.costs.periodWeeklySubtitle" },
+  { value: "month", labelKey: "pages.costs.periodMonthly", subtitleKey: "pages.costs.periodMonthlySubtitle" },
 ];
 
 function hashColor(input: string) {
@@ -50,7 +51,7 @@ function SummaryCard(props: {
   label: string;
   value: string;
   detail: string;
-  accent?: string;
+  iconClass?: string;
 }) {
   const Icon = props.icon;
   return (
@@ -59,8 +60,10 @@ function SummaryCard(props: {
         <div className="mb-3 flex items-center justify-between">
           <span className="text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">{props.label}</span>
           <span
-            className="inline-flex h-9 w-9 items-center justify-center rounded-full border"
-            style={{ backgroundColor: props.accent ?? "color-mix(in srgb, var(--muted) 65%, white 35%)" }}
+            className={cn(
+              "inline-flex h-9 w-9 items-center justify-center rounded-full border",
+              props.iconClass ?? "bg-muted/60",
+            )}
           >
             <Icon className="h-4 w-4" />
           </span>
@@ -122,6 +125,7 @@ function TrendLineCard(props: {
   valueFormatter: (value: number) => string;
   stroke: string;
 }) {
+  const { t } = useTranslation();
   const values = props.points.map((point) => point.value);
   const polyline = buildSparkline(values, 320, 104);
   const latest = props.points.at(-1)?.value ?? 0;
@@ -136,7 +140,7 @@ function TrendLineCard(props: {
           </div>
           <div className="text-right">
             <div className="text-sm font-semibold">{props.valueFormatter(latest)}</div>
-            <div className="text-[11px] text-muted-foreground">{props.points.at(-1)?.label ?? "No data"}</div>
+            <div className="text-[11px] text-muted-foreground">{props.points.at(-1)?.label ?? t("pages.costs.noData")}</div>
           </div>
         </div>
         <svg viewBox="0 0 320 120" className="h-32 w-full overflow-visible">
@@ -168,6 +172,7 @@ function TrendLineCard(props: {
 }
 
 function TaxiMeter(props: { snapshotAt: string; runs: LiveCostRun[] }) {
+  const { t } = useTranslation();
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -189,15 +194,15 @@ function TaxiMeter(props: { snapshotAt: string; runs: LiveCostRun[] }) {
       <CardContent className="p-4">
         <div className="mb-2 flex items-center justify-between">
           <div>
-            <div className="text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">Live Taxi Meter</div>
+            <div className="text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">{t("pages.costs.liveTaxiMeter")}</div>
             <div className="mt-1 text-3xl font-semibold tracking-tight">{formatCents(currentEstimate)}</div>
           </div>
           <div className="rounded-full bg-emerald-500/12 px-3 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300">
-            {props.runs.length} active {props.runs.length === 1 ? "run" : "runs"}
+            {t("pages.costs.activeRun", { count: props.runs.length })}
           </div>
         </div>
         <div className="text-sm text-muted-foreground">
-          Estimated live burn: {formatRate(totalRate)}. Snapshot {relativeTime(props.snapshotAt)}.
+          {t("pages.costs.estimatedLiveBurn", { rate: formatRate(totalRate), time: relativeTime(props.snapshotAt) })}
         </div>
       </CardContent>
     </Card>
@@ -205,13 +210,14 @@ function TaxiMeter(props: { snapshotAt: string; runs: LiveCostRun[] }) {
 }
 
 export function Costs() {
+  const { t } = useTranslation();
   const { selectedCompanyId } = useCompany();
   const { setBreadcrumbs } = useBreadcrumbs();
   const [period, setPeriod] = useState<CostDashboardPeriod>("day");
 
   useEffect(() => {
-    setBreadcrumbs([{ label: "Costs" }]);
-  }, [setBreadcrumbs]);
+    setBreadcrumbs([{ label: t("pages.costs.title") }]);
+  }, [setBreadcrumbs, t]);
 
   const { data, isLoading, error } = useQuery({
     queryKey: queryKeys.costs(selectedCompanyId!, period),
@@ -240,7 +246,7 @@ export function Costs() {
   }, [agentTotals]);
 
   if (!selectedCompanyId) {
-    return <EmptyState icon={DollarSign} message="Select a company to view costs." />;
+    return <EmptyState icon={DollarSign} message={t("pages.costs.emptySelectCompany")} />;
   }
 
   if (isLoading) {
@@ -258,9 +264,9 @@ export function Costs() {
             onClick={() => setPeriod(option.value)}
             className="gap-2"
           >
-            <span>{option.label}</span>
+            <span>{t(option.labelKey)}</span>
             <span className={cn("text-xs", period === option.value ? "text-foreground/70" : "text-muted-foreground")}>
-              {option.subtitle}
+              {t(option.subtitleKey)}
             </span>
           </Button>
         ))}
@@ -273,35 +279,44 @@ export function Costs() {
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
             <SummaryCard
               icon={DollarSign}
-              label="Selected Range"
+              label={t("pages.costs.selectedRange")}
               value={formatCents(data.summary.selectedRangeSpendCents)}
-              detail={`${data.pricing.pricedRunCount} priced runs, ${data.pricing.unpricedRunCount} unpriced`}
-              accent="color-mix(in srgb, rgb(251 191 36) 28%, white 72%)"
+              detail={t("pages.costs.pricedUnpricedRuns", {
+                priced: data.pricing.pricedRunCount,
+                unpriced: data.pricing.unpricedRunCount,
+              })}
+              iconClass="bg-amber-400/20 text-amber-600 dark:text-amber-400"
             />
             <SummaryCard
               icon={TrendingUp}
-              label="Month Spend"
+              label={t("pages.costs.monthSpend")}
               value={formatCents(data.summary.monthSpendCents)}
               detail={
                 data.summary.budgetCents > 0
-                  ? `${data.summary.utilizationPercent}% of ${formatCents(data.summary.budgetCents)} budget`
-                  : "Unlimited monthly budget"
+                  ? t("pages.costs.utilizationOfBudget", {
+                      percent: data.summary.utilizationPercent,
+                      budget: formatCents(data.summary.budgetCents),
+                    })
+                  : t("pages.costs.unlimitedBudget")
               }
-              accent="color-mix(in srgb, rgb(14 165 233) 24%, white 76%)"
+              iconClass="bg-sky-400/20 text-sky-600 dark:text-sky-400"
             />
             <SummaryCard
               icon={Activity}
-              label="All Time"
+              label={t("pages.costs.allTime")}
               value={formatCents(data.summary.allTimeSpendCents)}
-              detail={`${data.breakdown.length} visible buckets in ${period} view`}
-              accent="color-mix(in srgb, rgb(236 72 153) 22%, white 78%)"
+              detail={t("pages.costs.visibleBuckets", {
+                count: data.breakdown.length,
+                period: t(`pages.costs.period${period.charAt(0).toUpperCase()}${period.slice(1)}` as const),
+              })}
+              iconClass="bg-pink-400/20 text-pink-600 dark:text-pink-400"
             />
             <SummaryCard
               icon={Zap}
-              label="Active Runs"
+              label={t("pages.costs.activeRuns")}
               value={String(data.summary.activeRunCount)}
-              detail={`${formatCents(data.summary.activeRunEstimateCents)} estimated at snapshot`}
-              accent="color-mix(in srgb, rgb(16 185 129) 22%, white 78%)"
+              detail={t("pages.costs.estimatedAtSnapshot", { value: formatCents(data.summary.activeRunEstimateCents) })}
+              iconClass="bg-emerald-400/20 text-emerald-600 dark:text-emerald-400"
             />
           </div>
 
@@ -312,12 +327,17 @@ export function Costs() {
               <CardContent className="p-4">
                 <div className="mb-4 flex items-start justify-between gap-4">
                   <div>
-                    <div className="text-sm font-semibold">Cost Per Agent</div>
-                    <div className="text-xs text-muted-foreground">Stacked cost bars from `heartbeat_runs.usage_json` plus `cost_events`.</div>
+                    <div className="text-sm font-semibold">{t("pages.costs.costPerAgent")}</div>
+                    <div className="text-xs text-muted-foreground">{t("pages.costs.costPerAgentDesc")}</div>
                   </div>
                   <div className="text-right text-xs text-muted-foreground">
-                    <div>{PERIOD_OPTIONS.find((option) => option.value === period)?.subtitle}</div>
-                    <div>{agentTotals.length} contributing agents</div>
+                    <div>
+                      {(() => {
+                        const opt = PERIOD_OPTIONS.find((option) => option.value === period);
+                        return opt ? t(opt.subtitleKey) : "";
+                      })()}
+                    </div>
+                    <div>{t("pages.costs.contributingAgents", { count: agentTotals.length })}</div>
                   </div>
                 </div>
                 <StackedCostChart buckets={data.breakdown} colors={colors} />
@@ -326,10 +346,10 @@ export function Costs() {
 
             <Card>
               <CardContent className="p-4">
-                <div className="mb-4 text-sm font-semibold">Agent Mix</div>
+                <div className="mb-4 text-sm font-semibold">{t("pages.costs.agentMix")}</div>
                 <div className="space-y-3">
                   {agentTotals.length === 0 ? (
-                    <div className="text-sm text-muted-foreground">No cost data in this period.</div>
+                    <div className="text-sm text-muted-foreground">{t("pages.costs.noCostData")}</div>
                   ) : (
                     agentTotals.slice(0, 8).map((agent) => (
                       <div key={agent.agentId} className="flex items-center justify-between gap-3 text-sm">
@@ -350,17 +370,17 @@ export function Costs() {
 
           <div className="grid gap-4 lg:grid-cols-2">
             <TrendLineCard
-              title="Spend Trend"
-              description="Bucketed cost over the selected period."
+              title={t("pages.costs.spendTrend")}
+              description={t("pages.costs.spendTrendDesc")}
               points={data.breakdown.map((bucket) => ({ label: bucket.bucketLabel, value: bucket.totalCostCents }))}
               valueFormatter={formatCents}
               stroke="rgb(249 115 22)"
             />
             <TrendLineCard
-              title="Efficiency Trend"
-              description="Output tokens per dollar over time."
+              title={t("pages.costs.efficiencyTrend")}
+              description={t("pages.costs.efficiencyTrendDesc")}
               points={data.efficiency.map((point: CostEfficiencyPoint) => ({ label: point.bucketLabel, value: point.outputTokensPerDollar }))}
-              valueFormatter={(value) => `${Math.round(value)} tok/$`}
+              valueFormatter={(value) => t("pages.costs.tokPerDollar", { value: Math.round(value) })}
               stroke="rgb(59 130 246)"
             />
           </div>
@@ -370,12 +390,12 @@ export function Costs() {
               <CardContent className="p-4">
                 <div className="mb-4 flex items-start justify-between gap-4">
                   <div>
-                    <div className="text-sm font-semibold">Top-5 Expensive Runs</div>
-                    <div className="text-xs text-muted-foreground">Highest-cost completed runs in the selected period.</div>
+                    <div className="text-sm font-semibold">{t("pages.costs.topRuns")}</div>
+                    <div className="text-xs text-muted-foreground">{t("pages.costs.topRunsDesc")}</div>
                   </div>
                 </div>
                 {data.topRuns.length === 0 ? (
-                  <div className="text-sm text-muted-foreground">No priced runs in this period.</div>
+                  <div className="text-sm text-muted-foreground">{t("pages.costs.noPricedRuns")}</div>
                 ) : (
                   <div className="space-y-3">
                     {data.topRuns.map((run, index) => (
@@ -384,7 +404,7 @@ export function Costs() {
                           <div className="min-w-0">
                             <div className="flex items-center gap-2 text-xs text-muted-foreground">
                               <span className="font-mono">#{index + 1}</span>
-                              <span>{run.model ?? "Unknown model"}</span>
+                              <span>{run.model ?? t("pages.costs.unknownModel")}</span>
                               <span>{relativeTime(run.finishedAt ?? run.startedAt ?? data.snapshotAt)}</span>
                             </div>
                             <div className="mt-1 flex items-center gap-2">
@@ -402,10 +422,10 @@ export function Costs() {
                           <div className="text-right">
                             <div className="text-base font-semibold">{formatCents(run.costCents)}</div>
                             <div className="text-xs text-muted-foreground">
-                              {formatTokens(run.inputTokens)} in / {formatTokens(run.outputTokens)} out
+                              {t("pages.costs.tokensInOut", { input: formatTokens(run.inputTokens), output: formatTokens(run.outputTokens) })}
                             </div>
                             <div className="text-xs text-muted-foreground">
-                              {run.durationMs != null ? `${Math.round(run.durationMs / 60000)} min` : run.status}
+                              {run.durationMs != null ? t("pages.costs.minSuffix", { count: Math.round(run.durationMs / 60000) }) : run.status}
                             </div>
                           </div>
                         </div>
@@ -418,9 +438,9 @@ export function Costs() {
 
             <Card>
               <CardContent className="p-4">
-                <div className="mb-4 text-sm font-semibold">Live Runs</div>
+                <div className="mb-4 text-sm font-semibold">{t("pages.costs.liveRuns")}</div>
                 {data.liveRuns.length === 0 ? (
-                  <div className="text-sm text-muted-foreground">No active heartbeat runs.</div>
+                  <div className="text-sm text-muted-foreground">{t("pages.costs.noActiveRuns")}</div>
                 ) : (
                   <div className="space-y-3">
                     {data.liveRuns.map((run) => (
@@ -431,7 +451,7 @@ export function Costs() {
                               <Identity name={run.agentName ?? run.agentId} size="sm" />
                             </Link>
                             <div className="mt-1 text-xs text-muted-foreground">
-                              {run.model ?? "Unknown model"} · {run.status}
+                              {run.model ?? t("pages.costs.unknownModel")} · {run.status}
                             </div>
                             {run.issueId ? (
                               <Link to={issueUrl({ id: run.issueId, identifier: run.issueIdentifier })} className="mt-1 block truncate text-sm text-muted-foreground hover:text-foreground">
@@ -444,7 +464,7 @@ export function Costs() {
                             <div className="text-sm font-semibold">{formatCents(run.estimatedCostCents)}</div>
                             <div className="text-xs text-muted-foreground">{formatRate(run.estimatedRateCentsPerHour)}</div>
                             <div className="text-xs text-muted-foreground">
-                              {run.startedAt ? formatDateTime(run.startedAt) : "Waiting to start"}
+                              {run.startedAt ? formatDateTime(run.startedAt) : t("pages.costs.waitingToStart")}
                             </div>
                           </div>
                         </div>

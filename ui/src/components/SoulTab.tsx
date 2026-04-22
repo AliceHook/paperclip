@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect, useRef } from "react";
+import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { agentsApi, type SoulData } from "../api/agents";
 import { queryKeys } from "../lib/queryKeys";
@@ -17,6 +18,7 @@ interface SoulTabProps {
 const DEBOUNCE_MS = 1500;
 
 export function SoulTab({ agent, agentId, companyId }: SoulTabProps) {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
 
   const { data: soul, isLoading, error } = useQuery({
@@ -46,7 +48,7 @@ export function SoulTab({ agent, agentId, companyId }: SoulTabProps) {
         <IdentityCard agent={agent} soul={null} onUpdate={() => {}} saving={false} />
         <InstructionsEditor value={null} onSave={() => {}} saving={false} />
         <p className="text-xs text-muted-foreground text-center">
-          Soul API endpoint not available yet. Backend endpoints need to be implemented.
+          {t("components.soulTab.apiNotAvailable")}
         </p>
       </div>
     );
@@ -82,33 +84,34 @@ function IdentityCard({
   onUpdate: (data: Partial<SoulData>) => void;
   saving: boolean;
 }) {
+  const { t } = useTranslation();
   return (
     <div className="border border-border rounded-lg p-4 space-y-4">
       <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold">Soul</h3>
+        <h3 className="text-sm font-semibold">{t("components.soulTab.soul")}</h3>
         {saving && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />}
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <IdentityField
           icon={<Globe className="h-3.5 w-3.5" />}
-          label="Language"
+          label={t("components.soulTab.language")}
           value={soul?.language ?? null}
           placeholder="en"
           onSave={(v) => onUpdate({ language: v || null })}
         />
         <IdentityField
           icon={<Briefcase className="h-3.5 w-3.5" />}
-          label="Domain"
+          label={t("components.soulTab.domain")}
           value={soul?.domain ?? null}
-          placeholder="e.g. Content/Media"
+          placeholder={t("components.soulTab.domainPlaceholder")}
           onSave={(v) => onUpdate({ domain: v || null })}
         />
         <IdentityField
           icon={<MessageCircle className="h-3.5 w-3.5" />}
-          label="Tone"
+          label={t("components.soulTab.tone")}
           value={soul?.tone ?? null}
-          placeholder="e.g. Professional, warm"
+          placeholder={t("components.soulTab.tonePlaceholder")}
           onSave={(v) => onUpdate({ tone: v || null })}
           className="sm:col-span-2"
         />
@@ -116,7 +119,7 @@ function IdentityCard({
 
       {agent.capabilities && (
         <div className="pt-1">
-          <span className="text-xs text-muted-foreground">Capabilities</span>
+          <span className="text-xs text-muted-foreground">{t("components.soulTab.capabilities")}</span>
           <p className="text-sm mt-0.5">{agent.capabilities}</p>
         </div>
       )}
@@ -214,6 +217,7 @@ function InstructionsEditor({
   onSave: (value: string) => void;
   saving: boolean;
 }) {
+  const { t } = useTranslation();
   const [mode, setMode] = useState<"edit" | "preview">("edit");
   const [draft, setDraft] = useState(value ?? "");
   const [dirty, setDirty] = useState(false);
@@ -247,7 +251,7 @@ function InstructionsEditor({
     <div className="border border-border rounded-lg overflow-hidden">
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-2 border-b border-border bg-muted/30">
-        <h3 className="text-sm font-semibold">Instructions</h3>
+        <h3 className="text-sm font-semibold">{t("components.soulTab.instructions")}</h3>
         <div className="flex items-center gap-1">
           <Button
             variant={mode === "edit" ? "secondary" : "ghost"}
@@ -255,7 +259,7 @@ function InstructionsEditor({
             onClick={() => setMode("edit")}
           >
             <Pencil className="h-3 w-3 mr-1" />
-            Edit
+            {t("components.soulTab.edit")}
           </Button>
           <Button
             variant={mode === "preview" ? "secondary" : "ghost"}
@@ -263,7 +267,7 @@ function InstructionsEditor({
             onClick={() => setMode("preview")}
           >
             <Eye className="h-3 w-3 mr-1" />
-            Preview
+            {t("components.soulTab.preview")}
           </Button>
         </div>
       </div>
@@ -275,7 +279,7 @@ function InstructionsEditor({
             ref={textareaRef}
             value={draft}
             onChange={(e) => handleChange(e.target.value)}
-            placeholder="Write agent instructions in markdown..."
+            placeholder={t("components.soulTab.instructionsPlaceholder")}
             className="w-full min-h-[300px] p-4 bg-transparent text-sm font-mono resize-y outline-none placeholder:text-muted-foreground/50"
             spellCheck={false}
           />
@@ -284,7 +288,7 @@ function InstructionsEditor({
             {draft ? (
               <MarkdownBody>{draft}</MarkdownBody>
             ) : (
-              <p className="text-sm text-muted-foreground italic">No instructions yet.</p>
+              <p className="text-sm text-muted-foreground italic">{t("components.soulTab.noInstructions")}</p>
             )}
           </div>
         )}
@@ -294,18 +298,18 @@ function InstructionsEditor({
       {dirty && (
         <div className="flex items-center justify-end gap-2 px-4 py-2 border-t border-border bg-muted/30">
           <Button variant="ghost" size="sm" onClick={handleDiscard} disabled={saving}>
-            Discard
+            {t("components.soulTab.discard")}
           </Button>
           <Button size="sm" onClick={handleSave} disabled={saving}>
             {saving ? (
               <>
                 <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />
-                Saving…
+                {t("components.soulTab.saving")}
               </>
             ) : (
               <>
                 <Save className="h-3.5 w-3.5 mr-1" />
-                Save
+                {t("components.soulTab.save")}
               </>
             )}
           </Button>

@@ -1,4 +1,5 @@
 import { useState, useMemo, lazy, Suspense } from "react";
+import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { memoriesApi, type MemoryStats } from "../api/memories";
 import type { AgentMemory, AgentMemorySearchResult } from "@paperclipai/shared";
@@ -67,6 +68,7 @@ interface MemoryInspectorProps {
 }
 
 export function MemoryInspector({ agentId, className, latestRunId }: MemoryInspectorProps) {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [searchQuery, setSearchQuery] = useState("");
   const [isSearching, setIsSearching] = useState(false);
@@ -173,7 +175,7 @@ export function MemoryInspector({ agentId, className, latestRunId }: MemoryInspe
               if (!e.target.value) clearSearch();
             }}
             onKeyDown={(e) => e.key === "Enter" && handleSearch()}
-            placeholder="Search memories..."
+            placeholder={t("components.memoryInspector.searchPlaceholder")}
             className="h-7 text-xs"
           />
           {isSearching ? (
@@ -193,7 +195,7 @@ export function MemoryInspector({ agentId, className, latestRunId }: MemoryInspe
           onChange={(e) => setSourceFilter(e.target.value || undefined)}
           className="h-7 text-xs rounded-md border border-border bg-background px-2 py-1"
         >
-          <option value="">All sources</option>
+          <option value="">{t("components.memoryInspector.allSources")}</option>
           <option value="manual">manual</option>
           <option value="heartbeat_run">heartbeat_run</option>
           <option value="session_summary">session_summary</option>
@@ -211,7 +213,7 @@ export function MemoryInspector({ agentId, className, latestRunId }: MemoryInspe
           className="h-7 px-2 text-xs"
         >
           <Archive className="h-3 w-3 mr-1" />
-          {showArchived ? "Hide archived" : "Show archived"}
+          {showArchived ? t("components.memoryInspector.hideArchived") : t("components.memoryInspector.showArchived")}
         </Button>
 
         {/* View mode toggle */}
@@ -244,7 +246,7 @@ export function MemoryInspector({ agentId, className, latestRunId }: MemoryInspe
           className="h-7 px-2 text-xs"
         >
           <Plus className="h-3 w-3 mr-1" />
-          Add
+          {t("components.memoryInspector.add")}
         </Button>
       </div>
 
@@ -260,13 +262,13 @@ export function MemoryInspector({ agentId, className, latestRunId }: MemoryInspe
       {/* Search info */}
       {isSearching && (
         <p className="text-xs text-muted-foreground">
-          {searchLoading ? "Searching..." : `${searchResults?.length ?? 0} results for "${searchQuery}"`}
+          {searchLoading ? t("components.memoryInspector.searching") : t("components.memoryInspector.resultsFor", { count: searchResults?.length ?? 0, query: searchQuery })}
         </p>
       )}
 
       {/* Graph view */}
       {viewMode === "graph" && (
-        <Suspense fallback={<p className="text-sm text-muted-foreground">Loading graph...</p>}>
+        <Suspense fallback={<p className="text-sm text-muted-foreground">{t("components.memoryInspector.loadingGraph")}</p>}>
           <MemoryGraph memories={(memories ?? []) as AgentMemory[]} />
         </Suspense>
       )}
@@ -275,12 +277,12 @@ export function MemoryInspector({ agentId, className, latestRunId }: MemoryInspe
       {viewMode === "list" && (
         <>
           {isLoading ? (
-            <p className="text-sm text-muted-foreground">Loading memories...</p>
+            <p className="text-sm text-muted-foreground">{t("components.memoryInspector.loading")}</p>
           ) : displayItems.length === 0 ? (
             <div className="text-center py-8">
               <Brain className="h-8 w-8 text-muted-foreground/30 mx-auto mb-2" />
               <p className="text-sm text-muted-foreground">
-                {isSearching ? "No memories found matching your search." : "No memories yet. Add one to get started."}
+                {isSearching ? t("components.memoryInspector.noResults") : t("components.memoryInspector.empty")}
               </p>
             </div>
           ) : (
@@ -341,6 +343,7 @@ function CreateMemoryForm({
   onCancel: () => void;
   isLoading: boolean;
 }) {
+  const { t } = useTranslation();
   const [content, setContent] = useState("");
   const [source, setSource] = useState("manual");
 
@@ -349,7 +352,7 @@ function CreateMemoryForm({
       <textarea
         value={content}
         onChange={(e) => setContent(e.target.value)}
-        placeholder="Memory content..."
+        placeholder={t("components.memoryInspector.contentPlaceholder")}
         className="w-full min-h-[80px] text-xs font-mono bg-background border border-border rounded-md p-2 resize-y"
         autoFocus
       />
@@ -364,7 +367,7 @@ function CreateMemoryForm({
         </select>
         <div className="flex-1" />
         <Button variant="ghost" size="sm" onClick={onCancel} className="h-7 text-xs">
-          Cancel
+          {t("components.memoryInspector.cancel")}
         </Button>
         <Button
           variant="default"
@@ -373,7 +376,7 @@ function CreateMemoryForm({
           disabled={!content.trim() || isLoading}
           className="h-7 text-xs"
         >
-          {isLoading ? "Saving..." : "Save"}
+          {isLoading ? t("components.memoryInspector.saving") : t("components.memoryInspector.save")}
         </Button>
       </div>
     </div>

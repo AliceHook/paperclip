@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect, useRef } from "react";
+import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { agentsApi } from "../api/agents";
 import { queryKeys } from "../lib/queryKeys";
@@ -12,6 +13,7 @@ interface DocsTabProps {
 }
 
 export function DocsTab({ agentId, companyId }: DocsTabProps) {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
 
   const {
@@ -42,7 +44,7 @@ export function DocsTab({ agentId, companyId }: DocsTabProps) {
   if (error) {
     return (
       <div className="text-sm text-muted-foreground text-center py-12">
-        Failed to load handbook.
+        {t("components.docsTab.failedLoad")}
       </div>
     );
   }
@@ -52,10 +54,10 @@ export function DocsTab({ agentId, companyId }: DocsTabProps) {
       <div className="flex flex-col items-center justify-center py-12 gap-2">
         <FileText className="h-8 w-8 text-muted-foreground/50" />
         <p className="text-sm text-muted-foreground">
-          No instructions file configured for this agent.
+          {t("components.docsTab.noInstructionsFile")}
         </p>
         <p className="text-xs text-muted-foreground/70">
-          Set <code className="font-mono bg-muted px-1 rounded">instructionsFilePath</code> in adapter config to enable.
+          {t("components.docsTab.setInstructionsPrefix")} <code className="font-mono bg-muted px-1 rounded">instructionsFilePath</code> {t("components.docsTab.setInstructionsSuffix")}
         </p>
       </div>
     );
@@ -85,6 +87,7 @@ function HandbookEditor({
   onSave: (value: string) => void;
   saving: boolean;
 }) {
+  const { t } = useTranslation();
   const [mode, setMode] = useState<"edit" | "preview">("preview");
   const [draft, setDraft] = useState(value ?? "");
   const [dirty, setDirty] = useState(false);
@@ -121,7 +124,7 @@ function HandbookEditor({
             onClick={() => setMode("edit")}
           >
             <Pencil className="h-3 w-3 mr-1" />
-            Edit
+            {t("components.docsTab.edit")}
           </Button>
           <Button
             variant={mode === "preview" ? "secondary" : "ghost"}
@@ -129,7 +132,7 @@ function HandbookEditor({
             onClick={() => setMode("preview")}
           >
             <Eye className="h-3 w-3 mr-1" />
-            Preview
+            {t("components.docsTab.preview")}
           </Button>
         </div>
       </div>
@@ -141,7 +144,7 @@ function HandbookEditor({
             ref={textareaRef}
             value={draft}
             onChange={(e) => handleChange(e.target.value)}
-            placeholder="Write agent handbook in markdown..."
+            placeholder={t("components.docsTab.handbookPlaceholder")}
             className="w-full min-h-[300px] p-4 bg-transparent text-sm font-mono resize-y outline-none placeholder:text-muted-foreground/50"
             spellCheck={false}
           />
@@ -151,7 +154,7 @@ function HandbookEditor({
               <MarkdownBody>{draft}</MarkdownBody>
             ) : (
               <p className="text-sm text-muted-foreground italic">
-                No handbook content yet.
+                {t("components.docsTab.noContent")}
               </p>
             )}
           </div>
@@ -162,18 +165,18 @@ function HandbookEditor({
       {dirty && (
         <div className="flex items-center justify-end gap-2 px-4 py-2 border-t border-border bg-muted/30">
           <Button variant="ghost" size="sm" onClick={handleDiscard} disabled={saving}>
-            Discard
+            {t("components.docsTab.discard")}
           </Button>
           <Button size="sm" onClick={handleSave} disabled={saving}>
             {saving ? (
               <>
                 <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />
-                Saving…
+                {t("components.docsTab.saving")}
               </>
             ) : (
               <>
                 <Save className="h-3.5 w-3.5 mr-1" />
-                Save
+                {t("components.docsTab.save")}
               </>
             )}
           </Button>

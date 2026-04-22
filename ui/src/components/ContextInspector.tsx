@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
 import { formatTokens } from "@/lib/utils";
 import type { HeartbeatRun } from "@paperclipai/shared";
@@ -31,6 +32,7 @@ interface ContextInspectorProps {
 }
 
 export function ContextInspector({ run, className }: ContextInspectorProps) {
+  const { t } = useTranslation();
   const usage = useMemo(() => parseUsage(run.usageJson), [run.usageJson]);
   const contextSections = useMemo(
     () => parseContextSnapshot(run.contextSnapshot),
@@ -42,7 +44,7 @@ export function ContextInspector({ run, className }: ContextInspectorProps) {
     <div className={cn("space-y-6", className)}>
       {/* Token Usage Breakdown */}
       <section>
-        <h3 className="text-sm font-medium mb-3">Token Usage</h3>
+        <h3 className="text-sm font-medium mb-3">{t("components.contextInspector.tokenUsage")}</h3>
         {totalTokens > 0 ? (
           <div className="space-y-3">
             {/* Stacked bar */}
@@ -51,26 +53,26 @@ export function ContextInspector({ run, className }: ContextInspectorProps) {
             {/* Token stats */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <TokenStat
-                label="Input"
+                label={t("components.contextInspector.input")}
                 value={usage.inputTokens}
                 color="bg-blue-500"
                 percentage={totalTokens > 0 ? (usage.inputTokens / totalTokens) * 100 : 0}
               />
               <TokenStat
-                label="Output"
+                label={t("components.contextInspector.output")}
                 value={usage.outputTokens}
                 color="bg-violet-500"
                 percentage={totalTokens > 0 ? (usage.outputTokens / totalTokens) * 100 : 0}
               />
               <TokenStat
-                label="Cached"
+                label={t("components.contextInspector.cached")}
                 value={usage.cachedInputTokens}
                 color="bg-emerald-500"
                 percentage={usage.inputTokens > 0 ? (usage.cachedInputTokens / usage.inputTokens) * 100 : 0}
-                percentageLabel="of input"
+                percentageLabel={t("components.contextInspector.ofInput")}
               />
               <TokenStat
-                label="Cost"
+                label={t("components.contextInspector.cost")}
                 value={usage.costUsd != null ? `$${usage.costUsd.toFixed(4)}` : "—"}
                 color="bg-amber-500"
               />
@@ -79,18 +81,18 @@ export function ContextInspector({ run, className }: ContextInspectorProps) {
             {/* Model info */}
             {usage.model && (
               <p className="text-xs text-muted-foreground">
-                Model: <span className="font-mono">{usage.model}</span>
+                {t("components.contextInspector.modelLabel")} <span className="font-mono">{usage.model}</span>
               </p>
             )}
           </div>
         ) : (
-          <p className="text-sm text-muted-foreground">No token usage data available for this run.</p>
+          <p className="text-sm text-muted-foreground">{t("components.contextInspector.noUsage")}</p>
         )}
       </section>
 
       {/* Context Snapshot */}
       <section>
-        <h3 className="text-sm font-medium mb-3">Context Snapshot</h3>
+        <h3 className="text-sm font-medium mb-3">{t("components.contextInspector.contextSnapshot")}</h3>
         {contextSections.length > 0 ? (
           <div className="border border-border rounded-lg overflow-hidden">
             {contextSections.map((section, i) => (
@@ -102,7 +104,7 @@ export function ContextInspector({ run, className }: ContextInspectorProps) {
                 )}
               >
                 <span className="text-muted-foreground font-mono shrink-0 min-w-[160px]">
-                  {section.label}
+                  {t(`components.contextInspector.label_${section.key}`, { defaultValue: section.label })}
                 </span>
                 <span className="font-mono break-all">
                   {section.value != null ? String(section.value) : "—"}
@@ -111,14 +113,14 @@ export function ContextInspector({ run, className }: ContextInspectorProps) {
             ))}
           </div>
         ) : (
-          <p className="text-sm text-muted-foreground">No context snapshot data available.</p>
+          <p className="text-sm text-muted-foreground">{t("components.contextInspector.noSnapshot")}</p>
         )}
       </section>
 
       {/* Raw Context JSON */}
       {run.contextSnapshot && Object.keys(run.contextSnapshot).length > 0 && (
         <section>
-          <h3 className="text-sm font-medium mb-3">Raw Context</h3>
+          <h3 className="text-sm font-medium mb-3">{t("components.contextInspector.rawContext")}</h3>
           <pre className="text-xs font-mono bg-muted/50 rounded-md p-3 overflow-x-auto max-h-60 whitespace-pre-wrap break-all">
             {JSON.stringify(run.contextSnapshot, null, 2)}
           </pre>
@@ -133,6 +135,7 @@ export function ContextInspector({ run, className }: ContextInspectorProps) {
 /* ------------------------------------------------------------------ */
 
 function TokenBar({ usage }: { usage: UsageData }) {
+  const { t } = useTranslation();
   const total = usage.inputTokens + usage.outputTokens;
   if (total === 0) return null;
 
@@ -146,9 +149,9 @@ function TokenBar({ usage }: { usage: UsageData }) {
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between text-xs text-muted-foreground">
-        <span>Total: {formatTokens(total)} tokens</span>
+        <span>{t("components.contextInspector.totalTokens", { value: formatTokens(total) })}</span>
         {usage.cachedInputTokens > 0 && (
-          <span>{formatTokens(usage.cachedInputTokens)} cached ({((usage.cachedInputTokens / usage.inputTokens) * 100).toFixed(0)}%)</span>
+          <span>{t("components.contextInspector.cachedSummary", { value: formatTokens(usage.cachedInputTokens), percent: ((usage.cachedInputTokens / usage.inputTokens) * 100).toFixed(0) })}</span>
         )}
       </div>
 
@@ -158,14 +161,14 @@ function TokenBar({ usage }: { usage: UsageData }) {
         <div
           className="h-full bg-blue-500/80 transition-all relative"
           style={{ width: `${inputPct}%` }}
-          title={`Input: ${formatTokens(usage.inputTokens)} (${inputPct.toFixed(1)}%)`}
+          title={t("components.contextInspector.barInputTitle", { tokens: formatTokens(usage.inputTokens), percent: inputPct.toFixed(1) })}
         >
           {/* Cached overlay within input */}
           {cachedPct > 0 && (
             <div
               className="absolute inset-y-0 left-0 bg-emerald-500/60"
               style={{ width: `${(usage.cachedInputTokens / usage.inputTokens) * 100}%` }}
-              title={`Cached: ${formatTokens(usage.cachedInputTokens)}`}
+              title={t("components.contextInspector.barCachedTitle", { tokens: formatTokens(usage.cachedInputTokens) })}
             />
           )}
         </div>
@@ -174,16 +177,16 @@ function TokenBar({ usage }: { usage: UsageData }) {
         <div
           className="h-full bg-violet-500/80 transition-all"
           style={{ width: `${outputPct}%` }}
-          title={`Output: ${formatTokens(usage.outputTokens)} (${outputPct.toFixed(1)}%)`}
+          title={t("components.contextInspector.barOutputTitle", { tokens: formatTokens(usage.outputTokens), percent: outputPct.toFixed(1) })}
         />
       </div>
 
       {/* Legend */}
       <div className="flex items-center gap-4 text-[10px] text-muted-foreground">
-        <LegendItem color="bg-blue-500" label="Input" />
-        <LegendItem color="bg-violet-500" label="Output" />
+        <LegendItem color="bg-blue-500" label={t("components.contextInspector.input")} />
+        <LegendItem color="bg-violet-500" label={t("components.contextInspector.output")} />
         {usage.cachedInputTokens > 0 && (
-          <LegendItem color="bg-emerald-500" label="Cached" />
+          <LegendItem color="bg-emerald-500" label={t("components.contextInspector.cached")} />
         )}
       </div>
     </div>
@@ -216,6 +219,7 @@ function TokenStat({
   percentage?: number;
   percentageLabel?: string;
 }) {
+  const { t } = useTranslation();
   return (
     <div className="rounded-md border border-border p-2.5">
       <div className="flex items-center gap-1.5 mb-1">
@@ -227,7 +231,7 @@ function TokenStat({
       </p>
       {percentage != null && percentage > 0 && (
         <p className="text-[10px] text-muted-foreground tabular-nums">
-          {percentage.toFixed(1)}% {percentageLabel ?? "of total"}
+          {percentage.toFixed(1)}% {percentageLabel ?? t("components.contextInspector.ofTotal")}
         </p>
       )}
     </div>

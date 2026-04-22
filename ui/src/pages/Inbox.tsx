@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "@/lib/router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import { approvalsApi } from "../api/approvals";
 import { accessApi } from "../api/access";
 import { ApiError } from "../api/client";
@@ -94,11 +96,11 @@ function useDismissedItems() {
   return { dismissed, dismiss };
 }
 
-const RUN_SOURCE_LABELS: Record<string, string> = {
-  timer: "Scheduled",
-  assignment: "Assignment",
-  on_demand: "Manual",
-  automation: "Automation",
+const RUN_SOURCE_KEYS: Record<string, string> = {
+  timer: "pages.inbox.runSourceScheduled",
+  assignment: "pages.inbox.runSourceAssignment",
+  on_demand: "pages.inbox.runSourceManual",
+  automation: "pages.inbox.runSourceAutomation",
 };
 
 function getStaleIssues(issues: Issue[]): Issue[] {
@@ -133,8 +135,8 @@ function firstNonEmptyLine(value: string | null | undefined): string | null {
   return line ?? null;
 }
 
-function runFailureMessage(run: HeartbeatRun): string {
-  return firstNonEmptyLine(run.error) ?? firstNonEmptyLine(run.stderrExcerpt) ?? "Run exited with an error.";
+function runFailureMessage(run: HeartbeatRun, t: TFunction): string {
+  return firstNonEmptyLine(run.error) ?? firstNonEmptyLine(run.stderrExcerpt) ?? t("pages.inbox.runExitedError");
 }
 
 function normalizeTimestamp(value: string | Date | null | undefined): number {
@@ -178,12 +180,13 @@ function FailedRunCard({
   agentName: string | null;
   onDismiss: () => void;
 }) {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const issueId = readIssueIdFromRun(run);
   const issue = issueId ? issueById.get(issueId) ?? null : null;
-  const sourceLabel = RUN_SOURCE_LABELS[run.invocationSource] ?? "Manual";
-  const displayError = runFailureMessage(run);
+  const sourceLabel = t(RUN_SOURCE_KEYS[run.invocationSource] ?? "pages.inbox.runSourceManual");
+  const displayError = runFailureMessage(run, t);
 
   const retryRun = useMutation({
     mutationFn: async () => {
@@ -201,7 +204,7 @@ function FailedRunCard({
         payload,
       });
       if (!("id" in result)) {
-        throw new Error("Retry was skipped because the agent is not currently invokable.");
+        throw new Error(t("pages.inbox.retrySkipped"));
       }
       return result;
     },
@@ -219,7 +222,7 @@ function FailedRunCard({
         type="button"
         onClick={onDismiss}
         className="absolute right-2 top-2 z-10 rounded-md p-1 text-muted-foreground opacity-0 transition-opacity hover:bg-accent hover:text-foreground group-hover:opacity-100"
-        aria-label="Dismiss"
+        aria-label={t("pages.inbox.dismiss")}
       >
         <X className="h-4 w-4" />
       </button>
@@ -236,7 +239,7 @@ function FailedRunCard({
           </Link>
         ) : (
           <span className="block text-sm text-muted-foreground">
-            {run.errorCode ? `Error code: ${run.errorCode}` : "No linked issue"}
+            {run.errorCode ? t("pages.inbox.errorCodeLabel", { code: run.errorCode }) : t("pages.inbox.noLinkedIssue")}
           </span>
         )}
 
@@ -249,12 +252,12 @@ function FailedRunCard({
               {linkedAgentName ? (
                 <Identity name={linkedAgentName} size="sm" />
               ) : (
-                <span className="text-sm font-medium">Agent {run.agentId.slice(0, 8)}</span>
+                <span className="text-sm font-medium">{t("pages.inbox.agentLabel", { id: run.agentId.slice(0, 8) })}</span>
               )}
               <StatusBadge status={run.status} />
             </div>
             <p className="mt-2 text-xs text-muted-foreground">
-              {sourceLabel} run failed {timeAgo(run.createdAt)}
+              {t("pages.inbox.runFailedAgo", { source: sourceLabel, time: timeAgo(run.createdAt) })}
             </p>
           </div>
           <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:justify-end">
@@ -267,7 +270,7 @@ function FailedRunCard({
               disabled={retryRun.isPending}
             >
               <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
-              {retryRun.isPending ? "Retrying…" : "Retry"}
+              {retryRun.isPending ? t("pages.inbox.retrying") : t("pages.inbox.retry")}
             </Button>
             <Button
               type="button"
@@ -277,7 +280,7 @@ function FailedRunCard({
               asChild
             >
               <Link to={`/agents/${run.agentId}/runs/${run.id}`}>
-                Open run
+                {t("pages.inbox.openRun")}
                 <ArrowUpRight className="ml-1.5 h-3.5 w-3.5" />
               </Link>
             </Button>
@@ -289,12 +292,12 @@ function FailedRunCard({
         </div>
 
         <div className="text-xs">
-          <span className="font-mono text-muted-foreground">run {run.id.slice(0, 8)}</span>
+          <span className="font-mono text-muted-foreground">{t("pages.inbox.runLabel", { id: run.id.slice(0, 8) })}</span>
         </div>
 
         {retryRun.isError && (
           <div className="text-xs text-destructive">
-            {retryRun.error instanceof Error ? retryRun.error.message : "Failed to retry run"}
+            {retryRun.error instanceof Error ? retryRun.error.message : t("pages.inbox.failedToRetryRun")}
           </div>
         )}
       </div>
@@ -303,6 +306,7 @@ function FailedRunCard({
 }
 
 export function Inbox() {
+  const { t } = useTranslation();
   const { selectedCompanyId } = useCompany();
   const { setBreadcrumbs } = useBreadcrumbs();
   const navigate = useNavigate();
@@ -323,8 +327,8 @@ export function Inbox() {
   });
 
   useEffect(() => {
-    setBreadcrumbs([{ label: "Inbox" }]);
-  }, [setBreadcrumbs]);
+    setBreadcrumbs([{ label: t("pages.inbox.title") }]);
+  }, [setBreadcrumbs, t]);
 
   const {
     data: approvals,
@@ -455,7 +459,7 @@ export function Inbox() {
       navigate(`/approvals/${id}?resolved=approved`);
     },
     onError: (err) => {
-      setActionError(err instanceof Error ? err.message : "Failed to approve");
+      setActionError(err instanceof Error ? err.message : t("pages.inbox.failedToApprove"));
     },
   });
 
@@ -466,7 +470,7 @@ export function Inbox() {
       queryClient.invalidateQueries({ queryKey: queryKeys.approvals.list(selectedCompanyId!) });
     },
     onError: (err) => {
-      setActionError(err instanceof Error ? err.message : "Failed to reject");
+      setActionError(err instanceof Error ? err.message : t("pages.inbox.failedToReject"));
     },
   });
 
@@ -481,7 +485,7 @@ export function Inbox() {
       queryClient.invalidateQueries({ queryKey: queryKeys.companies.all });
     },
     onError: (err) => {
-      setActionError(err instanceof Error ? err.message : "Failed to approve join request");
+      setActionError(err instanceof Error ? err.message : t("pages.inbox.failedToApproveJoin"));
     },
   });
 
@@ -494,7 +498,7 @@ export function Inbox() {
       queryClient.invalidateQueries({ queryKey: queryKeys.sidebarBadges(selectedCompanyId!) });
     },
     onError: (err) => {
-      setActionError(err instanceof Error ? err.message : "Failed to reject join request");
+      setActionError(err instanceof Error ? err.message : t("pages.inbox.failedToRejectJoin"));
     },
   });
 
@@ -524,7 +528,7 @@ export function Inbox() {
   });
 
   if (!selectedCompanyId) {
-    return <EmptyState icon={InboxIcon} message="Select a company to view inbox." />;
+    return <EmptyState icon={InboxIcon} message={t("pages.inbox.emptySelectCompany")} />;
   }
 
   const hasRunFailures = failedRuns.length > 0;
@@ -589,9 +593,9 @@ export function Inbox() {
             items={[
               {
                 value: "new",
-                label: "New",
+                label: t("pages.inbox.new"),
               },
-              { value: "all", label: "All" },
+              { value: "all", label: t("pages.inbox.all") },
             ]}
           />
         </Tabs>
@@ -603,16 +607,16 @@ export function Inbox() {
               onValueChange={(value) => setAllCategoryFilter(value as InboxCategoryFilter)}
             >
               <SelectTrigger className="h-8 w-[170px] text-xs">
-                <SelectValue placeholder="Category" />
+                <SelectValue placeholder={t("pages.inbox.category")} />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="everything">All categories</SelectItem>
-                <SelectItem value="issues_i_touched">My recent issues</SelectItem>
-                <SelectItem value="join_requests">Join requests</SelectItem>
-                <SelectItem value="approvals">Approvals</SelectItem>
-                <SelectItem value="failed_runs">Failed runs</SelectItem>
-                <SelectItem value="alerts">Alerts</SelectItem>
-                <SelectItem value="stale_work">Stale work</SelectItem>
+                <SelectItem value="everything">{t("pages.inbox.categoryEverything")}</SelectItem>
+                <SelectItem value="issues_i_touched">{t("pages.inbox.categoryMyRecent")}</SelectItem>
+                <SelectItem value="join_requests">{t("pages.inbox.categoryJoinRequests")}</SelectItem>
+                <SelectItem value="approvals">{t("pages.inbox.categoryApprovals")}</SelectItem>
+                <SelectItem value="failed_runs">{t("pages.inbox.categoryFailedRuns")}</SelectItem>
+                <SelectItem value="alerts">{t("pages.inbox.categoryAlerts")}</SelectItem>
+                <SelectItem value="stale_work">{t("pages.inbox.categoryStaleWork")}</SelectItem>
               </SelectContent>
             </Select>
 
@@ -622,12 +626,12 @@ export function Inbox() {
                 onValueChange={(value) => setAllApprovalFilter(value as InboxApprovalFilter)}
               >
                 <SelectTrigger className="h-8 w-[170px] text-xs">
-                  <SelectValue placeholder="Approval status" />
+                  <SelectValue placeholder={t("pages.inbox.approvalStatus")} />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">All approval statuses</SelectItem>
-                  <SelectItem value="actionable">Needs action</SelectItem>
-                  <SelectItem value="resolved">Resolved</SelectItem>
+                  <SelectItem value="all">{t("pages.inbox.approvalStatusAll")}</SelectItem>
+                  <SelectItem value="actionable">{t("pages.inbox.approvalStatusActionable")}</SelectItem>
+                  <SelectItem value="resolved">{t("pages.inbox.approvalStatusResolved")}</SelectItem>
                 </SelectContent>
               </Select>
             )}
@@ -647,8 +651,8 @@ export function Inbox() {
           icon={InboxIcon}
           message={
             tab === "new"
-              ? "No issues you're involved in yet."
-              : "No inbox items match these filters."
+              ? t("pages.inbox.emptyNewTab")
+              : t("pages.inbox.emptyAllTab")
           }
         />
       )}
@@ -658,7 +662,7 @@ export function Inbox() {
           {showSeparatorBefore("approvals") && <Separator />}
           <div>
             <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-              {tab === "new" ? "Approvals Needing Action" : "Approvals"}
+              {tab === "new" ? t("pages.inbox.sectionApprovalsActionable") : t("pages.inbox.sectionApprovals")}
             </h3>
             <div className="grid gap-3">
               {approvalsToRender.map((approval) => (
@@ -686,7 +690,7 @@ export function Inbox() {
           {showSeparatorBefore("join_requests") && <Separator />}
           <div>
             <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-              Join Requests
+              {t("pages.inbox.sectionJoinRequests")}
             </h3>
             <div className="grid gap-3">
               {joinRequests.map((joinRequest) => (
@@ -695,19 +699,21 @@ export function Inbox() {
                     <div className="space-y-1">
                       <p className="text-sm font-medium">
                         {joinRequest.requestType === "human"
-                          ? "Human join request"
-                          : `Agent join request${joinRequest.agentName ? `: ${joinRequest.agentName}` : ""}`}
+                          ? t("pages.inbox.humanJoinRequest")
+                          : joinRequest.agentName
+                            ? t("pages.inbox.agentJoinRequestNamed", { name: joinRequest.agentName })
+                            : t("pages.inbox.agentJoinRequest")}
                       </p>
                       <p className="text-xs text-muted-foreground">
-                        requested {timeAgo(joinRequest.createdAt)} from IP {joinRequest.requestIp}
+                        {t("pages.inbox.requestedFromIp", { time: timeAgo(joinRequest.createdAt), ip: joinRequest.requestIp })}
                       </p>
                       {joinRequest.requestEmailSnapshot && (
                         <p className="text-xs text-muted-foreground">
-                          email: {joinRequest.requestEmailSnapshot}
+                          {t("pages.inbox.emailLabel", { email: joinRequest.requestEmailSnapshot })}
                         </p>
                       )}
                       {joinRequest.adapterType && (
-                        <p className="text-xs text-muted-foreground">adapter: {joinRequest.adapterType}</p>
+                        <p className="text-xs text-muted-foreground">{t("pages.inbox.adapterLabel", { adapter: joinRequest.adapterType })}</p>
                       )}
                     </div>
                     <div className="flex items-center gap-2">
@@ -717,14 +723,14 @@ export function Inbox() {
                         disabled={approveJoinMutation.isPending || rejectJoinMutation.isPending}
                         onClick={() => rejectJoinMutation.mutate(joinRequest)}
                       >
-                        Reject
+                        {t("pages.inbox.reject")}
                       </Button>
                       <Button
                         size="sm"
                         disabled={approveJoinMutation.isPending || rejectJoinMutation.isPending}
                         onClick={() => approveJoinMutation.mutate(joinRequest)}
                       >
-                        Approve
+                        {t("pages.inbox.approve")}
                       </Button>
                     </div>
                   </div>
@@ -740,7 +746,7 @@ export function Inbox() {
           {showSeparatorBefore("failed_runs") && <Separator />}
           <div>
             <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-              Failed Runs
+              {t("pages.inbox.sectionFailedRuns")}
             </h3>
             <div className="grid gap-3">
               {failedRuns.map((run) => (
@@ -762,7 +768,7 @@ export function Inbox() {
           {showSeparatorBefore("alerts") && <Separator />}
           <div>
             <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-              Alerts
+              {t("pages.inbox.sectionAlerts")}
             </h3>
             <div className="divide-y divide-border border border-border">
               {showAggregateAgentError && (
@@ -773,15 +779,14 @@ export function Inbox() {
                   >
                     <AlertTriangle className="h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
                     <span className="text-sm">
-                      <span className="font-medium">{dashboard!.agents.error}</span>{" "}
-                      {dashboard!.agents.error === 1 ? "agent has" : "agents have"} errors
+                      {t("pages.inbox.alertAgentsHaveErrors", { count: dashboard!.agents.error })}
                     </span>
                   </Link>
                   <button
                     type="button"
                     onClick={() => dismiss("alert:agent-errors")}
                     className="rounded-md p-1 text-muted-foreground opacity-0 transition-opacity hover:bg-accent hover:text-foreground group-hover/alert:opacity-100"
-                    aria-label="Dismiss"
+                    aria-label={t("pages.inbox.dismiss")}
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -795,16 +800,14 @@ export function Inbox() {
                   >
                     <AlertTriangle className="h-4 w-4 shrink-0 text-yellow-400" />
                     <span className="text-sm">
-                      Budget at{" "}
-                      <span className="font-medium">{dashboard!.costs.monthUtilizationPercent}%</span>{" "}
-                      utilization this month
+                      {t("pages.inbox.alertBudgetUtilization", { percent: dashboard!.costs.monthUtilizationPercent })}
                     </span>
                   </Link>
                   <button
                     type="button"
                     onClick={() => dismiss("alert:budget")}
                     className="rounded-md p-1 text-muted-foreground opacity-0 transition-opacity hover:bg-accent hover:text-foreground group-hover/alert:opacity-100"
-                    aria-label="Dismiss"
+                    aria-label={t("pages.inbox.dismiss")}
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -820,7 +823,7 @@ export function Inbox() {
           {showSeparatorBefore("stale_work") && <Separator />}
           <div>
             <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-              Stale Work
+              {t("pages.inbox.sectionStaleWork")}
             </h3>
             <div className="divide-y divide-border border border-border">
               {staleIssues.map((issue) => (
@@ -856,7 +859,7 @@ export function Inbox() {
                         })()}
                       <span className="text-xs text-muted-foreground sm:hidden">&middot;</span>
                       <span className="shrink-0 text-xs text-muted-foreground sm:order-last">
-                        updated {timeAgo(issue.updatedAt)}
+                        {t("pages.inbox.updatedAgo", { time: timeAgo(issue.updatedAt) })}
                       </span>
                     </span>
                   </Link>
@@ -864,7 +867,7 @@ export function Inbox() {
                     type="button"
                     onClick={() => dismiss(`stale:${issue.id}`)}
                     className="mt-0.5 rounded-md p-1 text-muted-foreground opacity-0 transition-opacity hover:bg-accent hover:text-foreground group-hover/stale:opacity-100 sm:mt-0"
-                    aria-label="Dismiss"
+                    aria-label={t("pages.inbox.dismiss")}
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -880,7 +883,7 @@ export function Inbox() {
           {showSeparatorBefore("issues_i_touched") && <Separator />}
           <div>
             <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-              My Recent Issues
+              {t("pages.inbox.sectionMyRecent")}
             </h3>
             <div className="divide-y divide-border border border-border">
               {touchedIssues.map((issue) => {
@@ -920,7 +923,7 @@ export function Inbox() {
                               }
                             }}
                             className="hidden sm:inline-flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors hover:bg-blue-500/20"
-                            aria-label="Mark as read"
+                            aria-label={t("pages.inbox.markRead")}
                           >
                             <span
                               className={`h-2 w-2 rounded-full bg-blue-600 dark:bg-blue-400 transition-opacity duration-300 ${
@@ -941,8 +944,8 @@ export function Inbox() {
                         </span>
                         <span className="text-xs text-muted-foreground sm:order-last">
                           {issue.lastExternalCommentAt
-                            ? `commented ${timeAgo(issue.lastExternalCommentAt)}`
-                            : `updated ${timeAgo(issue.updatedAt)}`}
+                            ? t("pages.inbox.commentedAgo", { time: timeAgo(issue.lastExternalCommentAt) })
+                            : t("pages.inbox.updatedAgo", { time: timeAgo(issue.updatedAt) })}
                         </span>
                       </span>
                     </span>
@@ -965,7 +968,7 @@ export function Inbox() {
                           }
                         }}
                         className="shrink-0 self-center cursor-pointer sm:hidden"
-                        aria-label="Mark as read"
+                        aria-label={t("pages.inbox.markRead")}
                       >
                         <span
                           className={`block h-2 w-2 rounded-full bg-blue-600 dark:bg-blue-400 transition-opacity duration-300 ${

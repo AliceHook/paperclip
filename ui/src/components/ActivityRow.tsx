@@ -1,68 +1,95 @@
 import { Link } from "@/lib/router";
+import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import { Identity } from "./Identity";
 import { timeAgo } from "../lib/timeAgo";
 import { cn } from "../lib/utils";
 import { deriveProjectUrlKey, type ActivityEvent, type Agent } from "@paperclipai/shared";
 
-const ACTION_VERBS: Record<string, string> = {
-  "issue.created": "created",
-  "issue.updated": "updated",
-  "issue.checked_out": "checked out",
-  "issue.released": "released",
-  "issue.comment_added": "commented on",
-  "issue.attachment_added": "attached file to",
-  "issue.attachment_removed": "removed attachment from",
-  "issue.commented": "commented on",
-  "issue.deleted": "deleted",
-  "agent.created": "created",
-  "agent.updated": "updated",
-  "agent.paused": "paused",
-  "agent.resumed": "resumed",
-  "agent.terminated": "terminated",
-  "agent.key_created": "created API key for",
-  "agent.budget_updated": "updated budget for",
-  "agent.runtime_session_reset": "reset session for",
-  "heartbeat.invoked": "invoked heartbeat for",
-  "heartbeat.cancelled": "cancelled heartbeat for",
-  "approval.created": "requested approval",
-  "approval.approved": "approved",
-  "approval.rejected": "rejected",
-  "project.created": "created",
-  "project.updated": "updated",
-  "project.deleted": "deleted",
-  "goal.created": "created",
-  "goal.updated": "updated",
-  "goal.deleted": "deleted",
-  "cost.reported": "reported cost for",
-  "cost.recorded": "recorded cost for",
-  "company.created": "created company",
-  "company.updated": "updated company",
-  "company.archived": "archived",
-  "company.budget_updated": "updated budget for",
+const ACTION_VERB_KEYS: Record<string, string> = {
+  "issue.created": "activityRow.verb.issue_created",
+  "issue.updated": "activityRow.verb.issue_updated",
+  "issue.checked_out": "activityRow.verb.issue_checked_out",
+  "issue.released": "activityRow.verb.issue_released",
+  "issue.comment_added": "activityRow.verb.issue_comment_added",
+  "issue.attachment_added": "activityRow.verb.issue_attachment_added",
+  "issue.attachment_removed": "activityRow.verb.issue_attachment_removed",
+  "issue.commented": "activityRow.verb.issue_commented",
+  "issue.deleted": "activityRow.verb.issue_deleted",
+  "agent.created": "activityRow.verb.agent_created",
+  "agent.updated": "activityRow.verb.agent_updated",
+  "agent.paused": "activityRow.verb.agent_paused",
+  "agent.resumed": "activityRow.verb.agent_resumed",
+  "agent.terminated": "activityRow.verb.agent_terminated",
+  "agent.key_created": "activityRow.verb.agent_key_created",
+  "agent.budget_updated": "activityRow.verb.agent_budget_updated",
+  "agent.runtime_session_reset": "activityRow.verb.agent_runtime_session_reset",
+  "heartbeat.invoked": "activityRow.verb.heartbeat_invoked",
+  "heartbeat.cancelled": "activityRow.verb.heartbeat_cancelled",
+  "approval.created": "activityRow.verb.approval_created",
+  "approval.approved": "activityRow.verb.approval_approved",
+  "approval.rejected": "activityRow.verb.approval_rejected",
+  "project.created": "activityRow.verb.project_created",
+  "project.updated": "activityRow.verb.project_updated",
+  "project.deleted": "activityRow.verb.project_deleted",
+  "goal.created": "activityRow.verb.goal_created",
+  "goal.updated": "activityRow.verb.goal_updated",
+  "goal.deleted": "activityRow.verb.goal_deleted",
+  "cost.reported": "activityRow.verb.cost_reported",
+  "cost.recorded": "activityRow.verb.cost_recorded",
+  "company.created": "activityRow.verb.company_created",
+  "company.updated": "activityRow.verb.company_updated",
+  "company.archived": "activityRow.verb.company_archived",
+  "company.budget_updated": "activityRow.verb.company_budget_updated",
 };
 
-function humanizeValue(value: unknown): string {
-  if (typeof value !== "string") return String(value ?? "none");
+function humanizeValue(value: unknown, t: TFunction): string {
+  if (typeof value !== "string") return String(value ?? t("common.none"));
+  const key = `status.${value}`;
+  const translated = t(key);
+  if (translated !== key) return translated;
+  const priorityKey = `priority.${value}`;
+  const priorityTranslated = t(priorityKey);
+  if (priorityTranslated !== priorityKey) return priorityTranslated;
   return value.replace(/_/g, " ");
 }
 
-function formatVerb(action: string, details?: Record<string, unknown> | null): string {
+function formatVerb(
+  action: string,
+  t: TFunction,
+  details?: Record<string, unknown> | null,
+): string {
   if (action === "issue.updated" && details) {
     const previous = (details._previous ?? {}) as Record<string, unknown>;
     if (details.status !== undefined) {
       const from = previous.status;
       return from
-        ? `changed status from ${humanizeValue(from)} to ${humanizeValue(details.status)} on`
-        : `changed status to ${humanizeValue(details.status)} on`;
+        ? t("activityRow.verb.status_changed_from_to", {
+            from: humanizeValue(from, t),
+            to: humanizeValue(details.status, t),
+          })
+        : t("activityRow.verb.status_changed_to", {
+            to: humanizeValue(details.status, t),
+          });
     }
     if (details.priority !== undefined) {
       const from = previous.priority;
       return from
-        ? `changed priority from ${humanizeValue(from)} to ${humanizeValue(details.priority)} on`
-        : `changed priority to ${humanizeValue(details.priority)} on`;
+        ? t("activityRow.verb.priority_changed_from_to", {
+            from: humanizeValue(from, t),
+            to: humanizeValue(details.priority, t),
+          })
+        : t("activityRow.verb.priority_changed_to", {
+            to: humanizeValue(details.priority, t),
+          });
     }
   }
-  return ACTION_VERBS[action] ?? action.replace(/[._]/g, " ");
+  const key = ACTION_VERB_KEYS[action];
+  if (key) {
+    const translated = t(key);
+    if (translated !== key) return translated;
+  }
+  return action.replace(/[._]/g, " ");
 }
 
 function entityLink(entityType: string, entityId: string, name?: string | null): string | null {
@@ -85,7 +112,8 @@ interface ActivityRowProps {
 }
 
 export function ActivityRow({ event, agentMap, entityNameMap, entityTitleMap, className }: ActivityRowProps) {
-  const verb = formatVerb(event.action, event.details);
+  const { t } = useTranslation();
+  const verb = formatVerb(event.action, t, event.details);
 
   const isHeartbeatEvent = event.entityType === "heartbeat_run";
   const heartbeatAgentId = isHeartbeatEvent
@@ -103,7 +131,13 @@ export function ActivityRow({ event, agentMap, entityNameMap, entityTitleMap, cl
     : entityLink(event.entityType, event.entityId, name);
 
   const actor = event.actorType === "agent" ? agentMap.get(event.actorId) : null;
-  const actorName = actor?.name ?? (event.actorType === "system" ? "System" : event.actorType === "user" ? "Board" : event.actorId || "Unknown");
+  const actorName =
+    actor?.name ??
+    (event.actorType === "system"
+      ? t("pages.issueDetail.systemActor")
+      : event.actorType === "user"
+        ? t("pages.issueDetail.boardActor")
+        : event.actorId || t("common.unknown"));
 
   const inner = (
     <div className="flex gap-3">

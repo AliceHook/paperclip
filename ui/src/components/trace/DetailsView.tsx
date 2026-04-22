@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
 import { formatDuration } from "@/lib/trace-adapter";
 import type { TraceSpan } from "@evilmartians/agent-prism-types";
@@ -13,6 +14,7 @@ interface DetailsViewProps {
 }
 
 export function DetailsView({ span, onClose, className }: DetailsViewProps) {
+  const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState<DetailsTab>("io");
 
   return (
@@ -36,7 +38,7 @@ export function DetailsView({ span, onClose, className }: DetailsViewProps) {
             </span>
             {span.tokensCount != null && span.tokensCount > 0 && (
               <span className="text-[10px] text-muted-foreground tabular-nums">
-                {span.tokensCount.toLocaleString()} tokens
+                {t("components.trace.tokensCount", { count: span.tokensCount.toLocaleString() })}
               </span>
             )}
             {span.cost != null && span.cost > 0 && (
@@ -61,9 +63,9 @@ export function DetailsView({ span, onClose, className }: DetailsViewProps) {
       <div className="flex border-b border-border">
         {(
           [
-            { key: "io" as const, label: "Input / Output" },
-            { key: "attributes" as const, label: "Attributes" },
-            { key: "raw" as const, label: "Raw" },
+            { key: "io" as const, label: t("components.trace.tabIO") },
+            { key: "attributes" as const, label: t("components.trace.tabAttributes") },
+            { key: "raw" as const, label: t("components.trace.tabRaw") },
           ] as const
         ).map(({ key, label }) => (
           <button
@@ -95,12 +97,13 @@ export function DetailsView({ span, onClose, className }: DetailsViewProps) {
 /* ---- Input/Output Tab ---- */
 
 function InputOutputTab({ span }: { span: TraceSpan }) {
+  const { t } = useTranslation();
   return (
     <div className="space-y-4">
       {span.input && (
         <div>
           <div className="flex items-center gap-2 mb-1">
-            <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Input</h4>
+            <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wider">{t("components.trace.input")}</h4>
             <CopyButton text={span.input} />
           </div>
           <CodeBlock content={span.input} />
@@ -109,7 +112,7 @@ function InputOutputTab({ span }: { span: TraceSpan }) {
       {span.output && (
         <div>
           <div className="flex items-center gap-2 mb-1">
-            <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Output</h4>
+            <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wider">{t("components.trace.output")}</h4>
             <CopyButton text={span.output} />
           </div>
           <CodeBlock content={span.output} />
@@ -117,7 +120,7 @@ function InputOutputTab({ span }: { span: TraceSpan }) {
       )}
       {!span.input && !span.output && (
         <p className="text-xs text-muted-foreground text-center py-4">
-          No input/output data available
+          {t("components.trace.noIO")}
         </p>
       )}
     </div>
@@ -127,10 +130,11 @@ function InputOutputTab({ span }: { span: TraceSpan }) {
 /* ---- Attributes Tab ---- */
 
 function AttributesTab({ span }: { span: TraceSpan }) {
+  const { t } = useTranslation();
   if (!span.attributes || span.attributes.length === 0) {
     return (
       <p className="text-xs text-muted-foreground text-center py-4">
-        No attributes
+        {t("components.trace.noAttributes")}
       </p>
     );
   }
@@ -161,10 +165,11 @@ function AttributesTab({ span }: { span: TraceSpan }) {
 /* ---- Raw Tab ---- */
 
 function RawTab({ span }: { span: TraceSpan }) {
+  const { t } = useTranslation();
   return (
     <div>
       <div className="flex items-center gap-2 mb-1">
-        <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Raw Data</h4>
+        <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wider">{t("components.trace.rawData")}</h4>
         <CopyButton text={span.raw} />
       </div>
       <CodeBlock content={formatJsonSafe(span.raw)} />
@@ -183,6 +188,7 @@ function CodeBlock({ content }: { content: string }) {
 }
 
 function CopyButton({ text }: { text: string }) {
+  const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
 
   const handleCopy = () => {
@@ -197,7 +203,7 @@ function CopyButton({ text }: { text: string }) {
       type="button"
       onClick={handleCopy}
       className="p-0.5 rounded hover:bg-accent text-muted-foreground"
-      title="Copy to clipboard"
+      title={t("components.trace.copyClipboard")}
     >
       {copied ? (
         <Check className="h-3 w-3 text-green-500" />
