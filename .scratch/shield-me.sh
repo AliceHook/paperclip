@@ -1,0 +1,12 @@
+#!/bin/bash
+set -e
+curl -sS -H "Authorization: Bearer ${PAPERCLIP_API_KEY}" "${PAPERCLIP_API_URL}/api/agents/me"
+echo
+echo "---"
+echo "AGENT=${PAPERCLIP_AGENT_ID}"
+echo "COMPANY=${PAPERCLIP_COMPANY_ID}"
+echo "RUN=${PAPERCLIP_RUN_ID}"
+echo "TASK=${PAPERCLIP_TASK_ID}"
+echo "REASON=${PAPERCLIP_WAKE_REASON}"
+echo "WAKE_COMMENT=${PAPERCLIP_WAKE_COMMENT_ID}"
+echo "APPROVAL=${PAPERCLIP_APPROVAL_ID}"
